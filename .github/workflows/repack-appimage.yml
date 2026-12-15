@@ -32,6 +32,15 @@ jobs:
             cp -r "$SRC/skin/." "$1/jacebrowser/skin/"
             cp "$SRC/jace-chrome.txt" "$1/jacebrowser/"
             cp "$SRC/policies/policies.json" "$1/distribution/policies.json"
+            # Jace's default settings live inside browser/omni.ja; swap that
+            # one file, keeping the release's own version line.
+            o="$(cd "$1/browser" && pwd)/omni.ja"; x=$(mktemp -d)
+            ( cd "$x" && unzip -q "$o" defaults/preferences/jace-prefs.js
+              p=defaults/preferences/jace-prefs.js; ver=$(grep '"jace.version"' "$p" || true)
+              cp "$SRC/defaults/jace-prefs.js" "$p"
+              if [ -n "$ver" ]; then printf '\n// Set by scripts/build.py\n%s\n' "$ver" >> "$p"; fi
+              zip -q "$o" "$p" )
+            unzip -tq "$o"
           }
           mkdir work && cd work
           gh release download "${{ inputs.tag }}" -R "$GITHUB_REPOSITORY" -p "*-x86_64.AppImage" -p "*-linux-x86_64.tar.xz"
