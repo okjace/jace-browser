@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.0.2
+- **Uses much less memory.** Background tabs you haven't looked at for 15 minutes go to sleep and reload when you click them (Settings → Look: 5, 15, 30, 60 minutes or never; tabs playing sound, sharing your camera or screen, or pinned never sleep). Fewer background processes, smaller caches, no preloading of the new tab page or links, and tabs are unloaded when your computer runs low on memory. With 10 heavy tabs: about 720 MB instead of 1,190 MB, 8 processes instead of 15.
 - **Jace sync uses far less data.** Checking for changes downloads nothing when nothing changed (Jace answers "not modified"); a collection is only uploaded when its contents really changed, and changes are batched (at most every 5 minutes, every 15 for history and cookies; Sync now still syncs right away). History keeps the last 30 days (up to 1,000 pages). Cookies whose expiry is pushed forward on every visit no longer count as a change, and analytics and bot-check cookies (not sign-ins) aren't synced.
 - **Settings fit Firefox 159's layout**: your Jace account and sync at the top of "Account and sync", the look under "Appearance"; no Mozilla account box, fox pictures or Firefox logos.
 - **Firefox's AI features, Mozilla VPN, backup and partner suggestions are off**; Perplexity is no longer a search engine; no Firefox default bookmarks.

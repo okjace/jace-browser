@@ -1,5 +1,6 @@
 # Builds Jace Browser for Windows, macOS and Linux, the same way Jace Launcher
-# does (Linux and Windows on Ubicloud runners, macOS on GitHub's):
+# does (on GitHub's free runners; Linux and Windows on Ubicloud's paid ones
+# only when a manual run ticks "ubicloud"):
 # - every push / PR runs the tests; manual runs, v* tags and pushes that raise
 #   the version also build every platform, test the installers, and upload
 #   them as workflow artifacts
@@ -31,6 +32,10 @@ on:
       platforms:
         description: "Which to build: all, or any of linux, windows, macos (comma-separated)"
         default: all
+      ubicloud:
+        description: "Use Ubicloud's paid fast runners for Linux and Windows (only when the owner says so)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,7 +78,7 @@ jobs:
             echo "v$V is already released (or this isn't a push to main): build and test only"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
-          # The Firefox builds cost money (Ubicloud runners), so they only run for:
+          # The Firefox builds take hours (or cost money on Ubicloud), so they only run for:
           # a manual run (Actions -> Build -> Run workflow), a v* tag, or a push
           # that raises the version in jace.json. Other pushes run the quick tests.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -130,12 +135,12 @@ jobs:
   linux:
     needs: [version, tests]
     if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux'))
-    # Ubicloud's 16-core runner (~$0.0064/min; about 40-60 min a build; the project's quota is 16 cores).
+    # GitHub's free runner unless a manual run ticks "ubicloud": Ubicloud's
+    # 16-core runner (~$0.0064/min; about 40-60 min a build) costs money, so it's
+    # only used when the owner asks for it.
     # Older Ubuntu = older glibc = the AppImage runs on more distros.
-    # To go back to GitHub's free (slower) runner, set the repository
-    # variable JACE_LINUX_RUNNER to ubuntu-22.04.
-    runs-on: ${{ vars.JACE_LINUX_RUNNER || 'ubicloud-standard-16-ubuntu-2204' }}
-    timeout-minutes: 240
+    runs-on: ${{ inputs.ubicloud && 'ubicloud-standard-16-ubuntu-2204' || 'ubuntu-22.04' }}
+    timeout-minutes: ${{ inputs.ubicloud && 240 || 360 }}
     permissions:
       contents: write   # only to attach a failed package to the ci-linux-debug pre-release
     env:
@@ -208,9 +213,9 @@ jobs:
     # Cross-compiled on Linux, like Mozilla builds Firefox for Windows.
     needs: [version, tests, usb-helper-windows]
     if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'windows'))
-    # Ubicloud's 16-core runner; JACE_WINDOWS_RUNNER=ubuntu-24.04 for GitHub's free one.
-    runs-on: ${{ vars.JACE_WINDOWS_RUNNER || 'ubicloud-standard-16' }}
-    timeout-minutes: 240
+    # GitHub's free runner unless a manual run ticks "ubicloud" (paid, owner's call).
+    runs-on: ${{ inputs.ubicloud && 'ubicloud-standard-16' || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ inputs.ubicloud && 240 || 360 }}
     env:
       # Compiler cache in GitHub's cache: rebuilds only recompile what changed.
       SCCACHE_GHA_ENABLED: "true"
