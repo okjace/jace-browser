@@ -20,6 +20,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   JaceAccountPanel: "chrome://jace/content/JaceAccountPanel.sys.mjs",
   JaceThemes: "chrome://jace/content/JaceThemes.sys.mjs",
   JaceQuickTab: "chrome://jace/content/JaceQuickTab.sys.mjs",
+  JaceTabSleep: "chrome://jace/content/JaceTabSleep.sys.mjs",
   JaceDownloadsButton: "chrome://jace/content/JaceDownloadsButton.sys.mjs",
   JaceSplash: "chrome://jace/content/JaceSplash.sys.mjs",
   JaceSync: "chrome://jace/content/sync/JaceSync.sys.mjs",
@@ -403,6 +404,11 @@ export const JaceWindow = {
       placeDownloads(win);
     } catch (e) {
       console.error("Jace: tab close buttons", e);
+    }
+    try {
+      lazy.JaceTabSleep.watch(win);
+    } catch (e) {
+      console.error("Jace: sleeping tabs", e);
     }
     try {
       lazy.JaceQuickTab.install(win);

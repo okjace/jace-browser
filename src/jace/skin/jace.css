@@ -1555,3 +1555,12 @@ toolbarbutton:not([disabled]):active > :is(.toolbarbutton-icon, .toolbarbutton-b
 moz-button[view="viewGenaiChatSidebar"] {
   display: none !important;
 }
+
+/* Sleeping tabs (JaceTabSleep): dimmed until you click them. */
+.tabbrowser-tab[pending]:not([selected]) :is(.tab-icon-stack, .tab-label-container) {
+  opacity: 0.55;
+  transition: opacity 200ms ease;
+}
+.tabbrowser-tab[pending]:not([selected]) .tab-icon-image {
+  filter: grayscale(0.6);
+}

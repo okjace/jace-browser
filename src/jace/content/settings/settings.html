@@ -109,6 +109,16 @@
         <label><input type="radio" name="tab-style" value="icons"> Only icons</label>
         <label><input type="radio" name="tab-style" value="hover"> Only icons, bigger when you hover</label>
       </fieldset>
+      <label class="field inline">Put tabs to sleep after
+        <select id="sleep-after">
+          <option value="5">5 minutes</option>
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="0">Never</option>
+        </select>
+        <span class="muted">(sleeping tabs use no memory and load again when you click them)</span>
+      </label>
       <fieldset class="choice-group" id="window-controls">
         <legend>Window buttons <span class="muted">(minimize, maximize, close)</span></legend>
         <label><input type="radio" name="window-controls" value="system"> Match my system <span class="muted">(GNOME on Linux, Windows on Windows, macOS on Mac)</span></label>

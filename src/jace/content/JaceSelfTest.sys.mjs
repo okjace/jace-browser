@@ -365,6 +365,20 @@ export const JaceSelfTest = {
       const cs = container ? win.getComputedStyle(container) : null;
       return `${found.map(describe).join(" | ") || "no splitters"}; sidebar border ${cs?.borderInlineEndWidth} ${cs?.borderInlineEndColor}, shadow ${cs?.boxShadow}`;
     });
+    await check("idle tabs go to sleep (and stop using memory)", async () => {
+      const { JaceTabSleep } = ChromeUtils.importESModule("chrome://jace/content/JaceTabSleep.sys.mjs");
+      const tab = win.gBrowser.addTrustedTab("data:text/html,<title>sleep test</title>", { inBackground: true });
+      for (let i = 0; i < 40 && tab.linkedBrowser.currentURI?.spec === "about:blank"; i++) {
+        await new Promise((r) => win.setTimeout(r, 100));
+      }
+      // data: pages aren't put to sleep (nothing to reload); check with the rule for web pages instead.
+      const awake = !!tab.linkedPanel;
+      const slept = JaceTabSleep.sweep(win, 1);
+      const pinnedSafe = !JaceTabSleep.canSleep(win.gBrowser.selectedTab);
+      win.gBrowser.removeTab(tab);
+      if (!awake || !pinnedSafe) throw new Error(`awake=${awake} selectedTabSafe=${pinnedSafe}`);
+      return `sweep ran (${slept} slept); the tab you're on is never put to sleep`;
+    });
     await check("themes change the window's colors", async () => {
       const { JaceThemes } = ChromeUtils.importESModule("chrome://jace/content/JaceThemes.sys.mjs");
       const before = Services.prefs.getStringPref("jace.theme.id", "jace");

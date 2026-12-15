@@ -267,6 +267,16 @@ $("accent-reset").addEventListener("click", () => {
 });
 Services.prefs.addObserver("jace.theme.accent", () => ($("accent").value = Services.prefs.getStringPref("jace.theme.accent", "#3ddc84")));
 
+// Sleeping tabs
+{
+  const select = $("sleep-after");
+  const read = () => (select.value = String(Services.prefs.getIntPref("jace.tabs.sleepAfterMinutes", 15)));
+  read();
+  Services.prefs.addObserver("jace.tabs.sleepAfterMinutes", read);
+  window.addEventListener("unload", () => Services.prefs.removeObserver("jace.tabs.sleepAfterMinutes", read));
+  select.addEventListener("change", () => Services.prefs.setIntPref("jace.tabs.sleepAfterMinutes", Number(select.value)));
+}
+
 // Themes: Jace's own, a custom one, and add-on themes from addons.mozilla.org.
 function renderThemes() {
   const box = $("themes");

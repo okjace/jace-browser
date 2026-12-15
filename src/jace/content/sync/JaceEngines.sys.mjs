@@ -350,6 +350,7 @@ export const SYNCED_PREFS = [
   "jace.theme.id",
   "jace.theme.custom",
   "jace.tabs.verticalStyle",
+  "jace.tabs.sleepAfterMinutes",
   "jace.tabs.downloadsButton",
   "jace.newtab.enabled",
   "jace.newtab.shortcuts",

@@ -151,8 +151,7 @@ pref("nglayout.initialpaint.delay", 0);
 pref("nglayout.initialpaint.delay_in_oopif", 0);
 pref("content.notify.interval", 100000);
 pref("browser.tabs.animate", true);
-pref("browser.tabs.warmup.max", 8);
-pref("browser.tabs.min_inactive_duration_before_unload", 1800000);  // only unload tabs idle 30+ min when memory runs low
+pref("browser.tabs.warmup.max", 2);             // tabs kept pre-drawn for quick switching (Firefox: 3)
 pref("gfx.webrender.all", true);
 pref("gfx.canvas.accelerated", true);
 pref("layers.gpu-process.enabled", true);
@@ -162,16 +161,44 @@ pref("image.mem.decode_bytes_at_a_time", 32768);
 // Faster loading: look up and connect to links you're likely to open.
 pref("network.dns.disablePrefetch", false);
 pref("network.dns.disablePrefetchFromHTTPS", false);
-pref("network.prefetch-next", true);
+pref("network.prefetch-next", false);           // no downloading pages you might open (memory, data)
 pref("network.predictor.enabled", true);
 pref("network.http.speculative-parallel-limit", 10);
 pref("browser.urlbar.speculativeConnect.enabled", true);
 pref("browser.places.speculativeConnect.enabled", true);
 pref("network.http.max-persistent-connections-per-server", 10);
 pref("network.http.pacing.requests.enabled", false);
-pref("browser.cache.memory.capacity", 262144);  // 256 MB memory cache for back/forward and images
-pref("browser.sessionhistory.max_total_viewers", 6);
 pref("browser.sessionstore.interval", 60000);   // save the session every minute, not every 15 s (less disk work)
+
+// ---- Memory saver: use as little memory as possible ----
+// Sleeping tabs (JaceTabSleep): tabs you haven't looked at for this many
+// minutes are unloaded (0 = never). Clicking one loads it again.
+pref("jace.tabs.sleepAfterMinutes", 15);
+// Firefox also unloads tabs when the computer runs low on memory.
+pref("browser.tabs.unloadOnLowMemory", true);
+pref("browser.tabs.min_inactive_duration_before_unload", 300000);  // tabs idle 5+ min may go
+// Fewer web content processes (Firefox: 8), none kept ready in advance, and
+// one per site instead of up to 4. Sites stay isolated from each other.
+pref("dom.ipc.processCount", 4);
+pref("dom.ipc.processCount.webIsolated", 1);
+pref("dom.ipc.processPrelaunch.enabled", false);
+// Small caches: a 32 MB memory cache (was 256), back/forward keeps 2 pages
+// alive instead of up to 8, decoded images get at most 1/16 of your RAM
+// (Firefox: 1/4), media keeps 16 MB in memory (Firefox: 64).
+pref("browser.cache.memory.capacity", 32768);
+pref("browser.sessionhistory.max_total_viewers", 2);
+pref("image.mem.surfacecache.size_factor", 16);
+pref("media.memory_cache_max_size", 16384);
+pref("browser.sessionstore.max_tabs_undo", 10);
+pref("browser.sessionstore.max_windows_undo", 1);
+// Jace has its own new tab page: don't keep Firefox's loaded in the background.
+pref("browser.newtab.preload", false);
+pref("browser.newtabpage.activity-stream.feeds.topsites", false);
+pref("browser.newtabpage.activity-stream.feeds.system.topstories", false);
+pref("browser.newtabpage.activity-stream.feeds.weatherfeed", false);
+pref("browser.newtabpage.activity-stream.feeds.wallpaperfeed", false);
+pref("browser.newtabpage.activity-stream.discoverystream.enabled", false);
+pref("browser.newtabpage.activity-stream.showWeather", false);
 
 // Clean: no clutter.
 pref("browser.tabs.tabmanager.enabled", false);
