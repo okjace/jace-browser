@@ -36,7 +36,7 @@ SRC = ROOT / "src" / "jace"
 QUICK_OK = [
     r"src/jace/.*",
     r"packaging/appimage/.*",
-    r"packaging/[^/]+\.(py|mjs)",
+    r"packaging/[^/]+\.(py|mjs|sh)",
     r"(.*/)?[^/]+\.md",
     r"LICENSE",
     r"docs/.*", r"site/.*", r"tests/.*", r"extension/.*", r"\.github/.*",
