@@ -49,7 +49,7 @@ def main():
         note_file.write_text(notes(version), encoding="utf-8")
         print(f"{tag}: creating the release with {', '.join(Path(f).name for f in files)}")
         gh("release", "create", tag, "-R", repo, "--title", f"Jace Browser {tag}", "--notes-file", str(note_file),
-           "--target", os.environ.get("GITHUB_SHA", "main"), *files)
+           "--target", os.environ.get("JACE_RELEASE_SHA") or os.environ.get("GITHUB_SHA", "main"), *files)
     if os.environ.get("JACE_STORE_TOKEN"):
         # Re-publish so the store lists every download now in the release.
         subprocess.run([sys.executable, str(ROOT / "packaging" / "publish_store.py"), tag, "--replace"], check=True)
