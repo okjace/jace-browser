@@ -37,8 +37,11 @@
 
       <div id="storage-choose" hidden>
         <h2 class="sub">Where to keep your sync data</h2>
-        <p class="muted small">Pick the same place as on your other devices (Jace Browser too). Everything is encrypted in this browser before it's uploaded, so the service only stores scrambled data it can't read. Jace's own server doesn't keep any of it.</p>
-        <p><strong>Privacy-focused</strong></p>
+        <p class="muted small">Pick the same place as on your other devices (Jace Browser too). Everything is encrypted in this browser before it's uploaded, so wherever it's kept, only scrambled data is stored that nobody else can read.</p>
+        <p><strong>Jace Cloud</strong></p>
+        <p class="muted small">Jace's own sync server, like before. Nothing else to sign in to.</p>
+        <div class="row"><button class="primary" id="use-jace-cloud">Use Jace Cloud</button></div>
+        <p><strong>Or your own storage, privacy-focused</strong></p>
         <form id="webdav-form">
           <select id="webdav-preset"></select>
           <p id="webdav-help" class="muted small"></p>

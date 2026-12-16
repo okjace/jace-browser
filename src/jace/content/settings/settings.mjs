@@ -257,6 +257,15 @@ function showPreset() {
   $("webdav-url").value = preset.url;
 }
 
+$("use-jace-cloud").addEventListener("click", (e) =>
+  busy(e.target, async () => {
+    await JaceSync.connectJaceCloud();
+    choosingStorage = false;
+    accountHasSync = null;
+    notice("Using Jace Cloud. Now enter your sync passphrase.");
+    renderSync();
+  }),
+);
 $("webdav-preset").addEventListener("change", showPreset);
 $("webdav-form").addEventListener("submit", async (e) => {
   e.preventDefault();

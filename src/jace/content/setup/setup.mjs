@@ -34,6 +34,7 @@ function browserApi() {
     hasKey: () => JaceSync.hasKey(),
     storageInfo: () => JaceSync.storageInfo(),
     storageProviders: () => JaceSync.storageProviders(),
+    connectJaceCloud: () => JaceSync.connectJaceCloud(),
     connectStorage: (id) => JaceSync.connectStorage(id, win()),
     openSyncSettings() {
       const { JaceSettingsPane } = ChromeUtils.importESModule("chrome://jace/content/JaceSettingsPane.sys.mjs");
@@ -152,6 +153,7 @@ function previewApi() {
       { id: "dropbox", label: "Dropbox", ready: true },
     ],
     connectStorage: async (id) => (prefs.storage = id),
+    connectJaceCloud: async () => (prefs.storage = "Jace Cloud"),
     openSyncSettings: () => (prefs.storage = "webdav"),
     accountHasSync: async () => false,
     setPassphrase: async () => ({ created: true }),
@@ -554,6 +556,7 @@ function renderStorageButtons() {
     });
     box.append(b);
   };
+  add("Jace Cloud", () => api.connectJaceCloud());
   // The privacy-minded ones need an address and app password: set up in Settings.
   add("Koofr, pCloud, Nextcloud…", async () => api.openSyncSettings());
   for (const p of api.storageProviders()) add(p.label, () => api.connectStorage(p.id), !p.ready);

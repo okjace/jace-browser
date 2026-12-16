@@ -4,21 +4,23 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Where Jace sync keeps its (end-to-end encrypted) data: in the person's own
- * Google Drive or Dropbox (a private app folder only Jace can see), or on a
- * WebDAV server they choose - privacy-minded services like Koofr, pCloud or
- * a Nextcloud (their own, or one from Murena, Disroot, Hetzner, ...).
- * Jace's own server isn't involved. Shared by Jace Browser and the Jace
+ * Where Jace sync keeps its (end-to-end encrypted) data, as the person
+ * chooses: Jace Cloud (Jace's own sync server, /api/oauth/sync, as before),
+ * a WebDAV server - privacy-minded services like Koofr, pCloud or a
+ * Nextcloud (their own, or one from Murena, Disroot, Hetzner, ...) - or their
+ * own Google Drive or Dropbox (a private app folder only Jace can see). Shared by Jace Browser and the Jace
  * extension (extension/tools/sync-shared.py copies it), and only uses
  * fetch and WebCrypto, so tests/storage.test.mjs runs it under Node.
  *
  * Each collection is one file, "<name>.jace", holding the encrypted payload.
- * A collection's "version" is an opaque string (Dropbox's rev, Google
- * Drive's or the WebDAV server's ETag) or 0 when it doesn't exist; a write only succeeds if the
+ * A collection's "version" is Jace Cloud's version number or an opaque
+ * string (Dropbox's rev, Google Drive's or the WebDAV server's ETag), and 0
+ * when it doesn't exist; a write only succeeds if the
  * file is still at the version the device last read, so two devices writing
  * at once never overwrite each other (the slower one merges and tries again).
  *
- *   const storage = makeStorage(account, auth);   // account: saved by the sign-in; auth: makeAuth()
+ *   const storage = makeStorage(account, auth, jace); // account: saved when connecting;
+ *                                                     // auth: makeAuth(); jace: Jace Cloud access
  *   await storage.get("bookmarks", knownVersion)    // { version, payload, notModified? }
  *   await storage.put("bookmarks", payload, version) // new version, or null on conflict
  *   await storage.deleteAll()
@@ -30,6 +32,12 @@ export class JaceStorageError extends Error {
     this.code = code;
   }
 }
+
+/** Jace's own sync server: needs only the Jace account. */
+export const JACE_CLOUD = {
+  label: "Jace Cloud",
+  where: "Jace Cloud (Jace's own sync server)",
+};
 
 /** The services, their sign-in addresses, and what Jace asks for. */
 export const PROVIDERS = {
@@ -418,12 +426,70 @@ function googleDrive(auth) {
   };
 }
 
-/** account: { provider, ... } as saved after connecting; auth: makeAuth() (Google / Dropbox only). */
-export function makeStorage(account, auth) {
+/**
+ * account: { provider, ... } as saved after connecting; auth: makeAuth()
+ * (Google / Dropbox only); jace: { fetch(path, options), deviceName() } with
+ * the Jace account (Jace Cloud only).
+ */
+export function makeStorage(account, auth, jace) {
+  if (account?.provider === "jace") return jaceCloud(jace);
   if (account?.provider === "dropbox") return dropbox(auth);
   if (account?.provider === "google") return googleDrive(auth);
   if (account?.provider === "webdav") return webdav(account);
   throw new JaceStorageError("no_storage", "Choose where to keep your sync data first.");
+}
+
+// ------------------------------------------------------------------ Jace Cloud
+
+function jaceCloud(jace) {
+  const label = JACE_CLOUD.label;
+  async function call(path, options) {
+    const response = await jace.fetch(`/api/oauth/sync${path}`, options);
+    if (response.status === 403) {
+      const body = await response.json().catch(() => ({}));
+      throw new JaceStorageError(
+        body.error || "forbidden",
+        body.error === "insufficient_scope"
+          ? "Jace didn't allow sync for this sign-in. Sign out and sign in again."
+          : body.error_description || "Jace refused the sync request.",
+      );
+    }
+    if (response.status === 429 || response.status >= 500) {
+      throw new JaceStorageError("storage_busy", `Jace Cloud is busy (${response.status}); will try again later.`);
+    }
+    return response;
+  }
+  return {
+    label,
+    async get(name, knownVersion = 0) {
+      // Jace answers 304 with no body if it hasn't changed since knownVersion.
+      const response = await call(`/${fileName(name).replace(/\.jace$/, "")}`, {
+        headers: knownVersion ? { "If-None-Match": `"${knownVersion}"` } : {},
+      });
+      if (response.status === 304) return { version: knownVersion, payload: null, notModified: true };
+      if (response.status === 404) return { version: 0, payload: null };
+      if (!response.ok) throw await failure(label, response);
+      const body = await response.json();
+      return { version: body.version, payload: body.payload };
+    },
+    async put(name, payload, version) {
+      const response = await call(`/${fileName(name).replace(/\.jace$/, "")}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "If-Match": `"${version || 0}"` },
+        body: JSON.stringify({ payload, device: await jace.deviceName() }),
+      });
+      if (response.status === 412) return null; // someone else wrote it first
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new JaceStorageError(body.error || "storage", body.error_description || `Jace Cloud answered ${response.status}.`);
+      }
+      return (await response.json()).version;
+    },
+    async deleteAll() {
+      const response = await call("", { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw await failure(label, response);
+    },
+  };
 }
 
 // ------------------------------------------------------------------ WebDAV

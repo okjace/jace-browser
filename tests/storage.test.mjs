@@ -263,3 +263,43 @@ test("providers without app IDs aren't offered", () => {
   assert.equal(providerReady("google", { google: { clientId: "x" } }), false, "Google needs its secret too");
   assert.equal(providerReady("dropbox", { dropbox: { clientId: "" } }), false);
 });
+
+// ------------------------------------------------------------------ Jace Cloud
+
+test("Jace Cloud: the same /api/oauth/sync protocol as before", async () => {
+  const collections = new Map(); // name -> { version, payload, device }
+  const jace = {
+    deviceName: async () => "Test laptop",
+    async fetch(path, options = {}) {
+      const name = path.replace("/api/oauth/sync", "").replace(/^\//, "");
+      const method = options.method ?? "GET";
+      const headers = options.headers ?? {};
+      if (method === "DELETE") {
+        collections.clear();
+        return json(200, {});
+      }
+      const have = collections.get(name);
+      if (method === "GET") {
+        if (!have) return json(404, { error: "not_found" });
+        if (headers["If-None-Match"] === `"${have.version}"`) return new Response(null, { status: 304 });
+        return json(200, { version: have.version, payload: have.payload });
+      }
+      const expected = Number(String(headers["If-Match"]).replace(/"/g, ""));
+      if ((have?.version ?? 0) !== expected) return json(412, { error: "conflict" });
+      const body = JSON.parse(options.body);
+      const version = (have?.version ?? 0) + 1;
+      collections.set(name, { version, payload: body.payload, device: body.device });
+      return json(200, { version });
+    },
+  };
+  const s = makeStorage({ provider: "jace" }, null, jace);
+  assert.deepEqual(await s.get("keys"), { version: 0, payload: null });
+  assert.equal(await s.put("keys", "k", 0), 1);
+  assert.equal(collections.get("keys").device, "Test laptop");
+  assert.equal(await s.put("keys", "again", 0), null, "conflict");
+  assert.equal((await s.get("keys", 1)).notModified, true);
+  assert.deepEqual(await s.get("keys"), { version: 1, payload: "k" });
+  assert.equal(await s.put("keys", "k2", 1), 2);
+  await s.deleteAll();
+  assert.equal(collections.size, 0);
+});

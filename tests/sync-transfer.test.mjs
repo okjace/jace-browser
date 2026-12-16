@@ -151,3 +151,9 @@ test("another device's change is downloaded once, then 304 again", async () => {
   await sync.syncNow();
   assert.equal(calls("history", "GET")[0].status, 304);
 });
+
+test("sync set up before storage could be chosen stays on Jace Cloud", async () => {
+  await browser.storage.local.remove("storageAccount");
+  assert.deepEqual(await sync.storageInfo(), { provider: "jace", label: "Jace Cloud", where: "Jace Cloud (Jace's own sync server)" });
+  await browser.storage.local.set({ storageAccount });
+});

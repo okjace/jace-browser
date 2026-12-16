@@ -16,6 +16,7 @@ import {
   webdavPresets,
   connectStorage,
   connectWebDav,
+  connectJaceCloud,
   syncNow,
   remoteAddons,
 } from "../lib/sync.js";
@@ -183,6 +184,15 @@ function showPreset() {
   $("webdav-url").value = preset.url;
 }
 
+$("use-jace-cloud").addEventListener("click", () =>
+  busy($("use-jace-cloud"), async () => {
+    await connectJaceCloud();
+    choosingStorage = false;
+    accountHas = null;
+    notice("Using Jace Cloud. Now enter your sync passphrase.");
+    render();
+  }),
+);
 $("webdav-preset").addEventListener("change", showPreset);
 $("webdav-form").addEventListener("submit", async (e) => {
   e.preventDefault();

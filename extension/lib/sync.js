@@ -4,9 +4,9 @@
 
 /**
  * Jace sync for the extension: the same protocol as Jace Browser's JaceSync
- * (one encrypted file per collection in the person's own Google Drive,
- * Dropbox or WebDAV server - see storage.js - a version per write, a
- * three-way merge), so Firefox with the extension and
+ * (one encrypted blob per collection where the person chooses - Jace Cloud,
+ * a WebDAV server, Google Drive or Dropbox; see storage.js - a version per
+ * write, a three-way merge), so Firefox with the extension and
  * Jace Browser keep each other's bookmarks, history, tabs and site sign-ins
  * up to date. Collections the extension can't use (passwords, prefs,
  * add-ons) are left alone.
@@ -20,6 +20,7 @@ import { jaceFetch, profile, device, JaceError } from "./account.js";
 import { get, set, remove, notify } from "./store.js";
 import {
   PROVIDERS,
+  JACE_CLOUD,
   WEBDAV_PRESETS,
   webdavAccount,
   providerReady,
@@ -46,15 +47,28 @@ export const ENGINE_NAMES = ENGINES.map((e) => e.name);
 
 // The connected storage: { provider, ... } (tokens for Google / Dropbox, the
 // address and app password for WebDAV), kept in this browser's extension storage.
-const loadAccount = () => get("storageAccount", null);
 const saveAccount = (account) => set("storageAccount", account);
+async function loadAccount() {
+  const account = await get("storageAccount", null);
+  if (account) return account;
+  // Sync set up before storage could be chosen lives on Jace Cloud: keep it there.
+  if (await get("syncKey")) {
+    await saveAccount({ provider: "jace" });
+    return { provider: "jace" };
+  }
+  return null;
+}
+
+/** Jace Cloud talks to Jace's server with the Jace account. */
+const jaceAccess = { fetch: jaceFetch, deviceName: async () => (await device()).name };
 let storageCache = null;
 
 async function storage() {
   const account = await loadAccount();
   if (!account) throw new JaceError("no_storage", "Choose where to keep your sync data first.");
   if (storageCache?.provider !== account.provider) {
-    storageCache = { provider: account.provider, storage: makeStorage(account, makeAuth(STORAGE_APPS, { load: loadAccount, save: saveAccount })) };
+    const auth = makeAuth(STORAGE_APPS, { load: loadAccount, save: saveAccount });
+    storageCache = { provider: account.provider, storage: makeStorage(account, auth, jaceAccess) };
   }
   return storageCache.storage;
 }
@@ -86,6 +100,7 @@ export function webdavPresets() {
 export async function storageInfo() {
   const a = await loadAccount();
   if (!a) return null;
+  if (a.provider === "jace") return { provider: "jace", ...JACE_CLOUD };
   if (a.provider === "webdav") return { provider: "webdav", label: a.label, where: `a "Jace Sync" folder on ${a.label} (${new URL(a.url).hostname})` };
   return { provider: a.provider, label: PROVIDERS[a.provider]?.label ?? a.provider, where: PROVIDERS[a.provider]?.where ?? "" };
 }
@@ -96,9 +111,15 @@ async function useStorage(account) {
   storageCache = null;
   if (old?.refresh && old.refresh !== account.refresh) await revoke(old);
   // New storage, new start: versions and the key belong to the old one.
+  // (What's in the old storage stays there; "Delete my synced data" removes it.)
   await forgetDevice();
-  // Sync data no longer lives on Jace's server: remove what an older version left there.
-  if (await profile()) jaceFetch("/api/oauth/sync", { method: "DELETE" }).catch(() => {});
+}
+
+/** Keeps sync data on Jace Cloud (Jace's own sync server), as before. */
+export async function connectJaceCloud() {
+  if (!(await profile())) throw new JaceError("signed_out", "Sign in to your Jace account first.");
+  await useStorage({ provider: "jace" });
+  return JACE_CLOUD.label;
 }
 
 /** Lets the person allow Jace to use their Google Drive or Dropbox (the browser's sign-in window). */
@@ -127,10 +148,11 @@ export async function connectWebDav(details) {
 
 export async function disconnectStorage() {
   const account = await loadAccount();
+  // The key first: with a key and no storage, Jace Cloud would be assumed.
+  await forgetDevice();
   await remove("storageAccount");
   storageCache = null;
   await revoke(account);
-  await forgetDevice();
   await setStatus({ state: "needs-storage" });
 }
 

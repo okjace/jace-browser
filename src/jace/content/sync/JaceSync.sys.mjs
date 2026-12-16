@@ -7,10 +7,10 @@
  * open tabs, a few settings, and the add-on list the same on every Jace
  * Browser signed in to the same Jace account.
  *
- * Storage is the person's own Google Drive, Dropbox or WebDAV server
- * (JaceStorage: one encrypted file per collection in a private folder, with
- * a version for optimistic concurrency); Jace's server doesn't hold any of
- * it. Encryption is JaceCrypto; merging is JaceMerge; what each collection
+ * Storage is where the person chooses (JaceStorage): Jace Cloud (Jace's own
+ * sync server, as before - and where existing sync stays), a WebDAV server
+ * (Koofr, pCloud, Nextcloud, ...), or their own Google Drive or Dropbox. One
+ * encrypted blob per collection, with a version for optimistic concurrency. Encryption is JaceCrypto; merging is JaceMerge; what each collection
  * contains is JaceEngines.
  *
  * The first time, the person connects their storage (Google Drive, Dropbox,
@@ -28,6 +28,7 @@ import { threeWayMerge, sameRecord } from "chrome://jace/content/sync/JaceMerge.
 import { ENGINES } from "chrome://jace/content/sync/JaceEngines.sys.mjs";
 import {
   PROVIDERS,
+  JACE_CLOUD,
   WEBDAV_PRESETS,
   webdavAccount,
   providerReady,
@@ -127,11 +128,22 @@ function storageConfig() {
 async function loadTokens() {
   const text = await JaceSecrets.get(STORAGE_SECRET);
   try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
+    if (text) return JSON.parse(text);
+  } catch {}
+  // Sync set up before storage could be chosen lives on Jace Cloud: keep it there.
+  if (await JaceSecrets.get(KEY_SECRET)) {
+    const account = { provider: "jace" };
+    await saveTokens(account);
+    return account;
   }
+  return null;
 }
+
+/** Jace Cloud talks to Jace's server with the Jace account. */
+const jaceAccess = {
+  fetch: (path, options) => JaceAccount.fetch(path, options),
+  deviceName: () => JaceAccount.deviceName,
+};
 
 async function saveTokens(tokens) {
   await JaceSecrets.set(STORAGE_SECRET, JSON.stringify(tokens));
@@ -146,7 +158,7 @@ async function storage() {
   }
   if (storageCache?.provider !== tokens.provider) {
     const auth = makeAuth(storageConfig(), { load: loadTokens, save: saveTokens });
-    storageCache = { provider: tokens.provider, storage: makeStorage(tokens, auth) };
+    storageCache = { provider: tokens.provider, storage: makeStorage(tokens, auth, jaceAccess) };
   }
   return storageCache.storage;
 }
@@ -225,10 +237,16 @@ export const JaceSync = {
     return (await loadTokens())?.provider ?? null;
   },
 
+  /** { label, where } of Jace Cloud (Jace's own sync server). */
+  get jaceCloud() {
+    return JACE_CLOUD;
+  },
+
   /** { provider, label, where } of the connected storage, or null. */
   async storageInfo() {
     const t = await loadTokens();
     if (!t) return null;
+    if (t.provider === "jace") return { provider: "jace", ...JACE_CLOUD };
     if (t.provider === "webdav") return { provider: "webdav", label: t.label, where: `a "Jace Sync" folder on ${t.label} (${new URL(t.url).hostname})` };
     return { provider: t.provider, label: PROVIDERS[t.provider]?.label ?? t.provider, where: PROVIDERS[t.provider]?.where ?? "" };
   },
@@ -245,6 +263,15 @@ export const JaceSync = {
     return account.label;
   },
 
+  /** Keeps sync data on Jace Cloud (Jace's own sync server), as before. */
+  async connectJaceCloud() {
+    if (!JaceAccount.signedIn) {
+      throw new JaceSyncError("signed_out", "Sign in to your Jace account first.");
+    }
+    await this._useStorage({ provider: "jace" });
+    return JACE_CLOUD.label;
+  },
+
   async _useStorage(account) {
     const old = await loadTokens();
     await saveTokens(account);
@@ -253,12 +280,8 @@ export const JaceSync = {
       await revoke(old);
     }
     // New storage, new start: versions and the key belong to the old one.
+    // (What's in the old storage stays there; "Delete my synced data" removes it.)
     await this.forgetDevice();
-    // Sync data no longer lives on Jace's server: remove what an older Jace
-    // Browser left there (best effort).
-    if (JaceAccount.signedIn) {
-      JaceAccount.fetch("/api/oauth/sync", { method: "DELETE" }).catch(() => {});
-    }
   },
 
   /**
@@ -322,10 +345,11 @@ export const JaceSync = {
   /** Stops using the connected storage on this device (its data stays there). */
   async disconnectStorage() {
     const tokens = await loadTokens();
+    // The key first: with a key and no storage, Jace Cloud would be assumed.
+    await this.forgetDevice();
     await JaceSecrets.remove(STORAGE_SECRET);
     storageCache = null;
     await revoke(tokens);
-    await this.forgetDevice();
     setStatus({ state: "needs-storage" });
   },
 

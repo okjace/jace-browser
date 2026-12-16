@@ -2,10 +2,11 @@
 
 Jace sync data (bookmarks, history, passwords, cookies, tabs, settings, the
 add-on list) is encrypted on the device, then kept in **storage the person
-chooses**. Jace's own server doesn't hold any of it.
+chooses**.
 
 | Choice | Sign-in | Notes |
 |---|---|---|
+| **Jace Cloud** | the Jace account | Jace's own sync server (`/api/oauth/sync`), as before; sync set up before the choice existed stays here |
 | **Koofr** (EU) | email + app password | Koofr → Preferences → Password → App passwords |
 | **pCloud** (EU or US region) | email + password | pCloud's WebDAV doesn't work with two-step verification on |
 | **Nextcloud** (own server, Murena, Disroot, Hetzner, …) | username + app password | Address: `https://SERVER/remote.php/dav/files/USERNAME/` |
@@ -13,7 +14,7 @@ chooses**. Jace's own server doesn't hold any of it.
 | **Google Drive** | Google sign-in | Hidden app folder; Jace can't see your other files |
 | **Dropbox** | Dropbox sign-in | Apps folder |
 
-WebDAV needs nothing from you as the maintainer. Google Drive and Dropbox each
+Jace Cloud and WebDAV need nothing from you as the maintainer. Google Drive and Dropbox each
 need a (free) app, made once; until their IDs are added, those buttons are
 greyed out.
 
