@@ -33,8 +33,9 @@
 - **Jace account**: the account button signs you in with your [Jace](https://jaceo.vercel.app) account (okjace/Jace), the same way Jace OS does.
 - **Signed in to Jace websites automatically**: once Jace Browser is signed in, so is the Jace website. Jace's own apps (Jace Social, Jace Store, …) sign you in without the "Sign in with Jace" consent screen, and apps that use `prompt=none` sign you in without a click. Not in private windows or container tabs. Turn it off in **about:jace → Jace account**.
 - **Jace sync**: bookmarks, history (90 days), passwords, open tabs, settings, your add-on list, and **site sign-ins** (cookies).
-  - Sign in to Jace on a new computer, enter your sync passphrase once, and you're signed in to the sites you were signed in to on your other devices.
-  - Everything is encrypted on your device (AES-256-GCM, with a key made from your sync passphrase) before it goes to Jace, so Jace can't read it.
+  - Your data is kept in **your own storage**, not on Jace's server: a privacy-focused WebDAV service (Koofr, pCloud, a Nextcloud of your own or from Murena, Disroot, Hetzner…, or any other WebDAV server), or Google Drive or Dropbox (a private app folder Jace can only see itself).
+  - Connect the same storage on a new computer, enter your sync passphrase once, and you're signed in to the sites you were signed in to on your other devices.
+  - Everything is encrypted on your device (AES-256-GCM, with a key made from your sync passphrase) before it's uploaded, so neither Jace nor your storage service can read it.
   - Tabs from your other devices are in the account panel; add-ons from your other devices are in about:jace with a **Get it** button.
   - Some sites tie a sign-in to one device or network and will still ask you to sign in.
 - **WebUSB** (`navigator.usb`): Firefox doesn't have it, so Jace Browser adds it with a small native helper (`usb-helper/`).
@@ -150,14 +151,15 @@ Then start Firefox with a fresh profile and open about:jace. `--remove` undoes i
 - `configs/`: build options (`mozconfig`), including `--enable-eme=widevine`.
 - `extension/`: the Jace extension for Firefox.
 - `tests/`: sync merge, encryption, and shared cookie format tests (`node --test tests/*.test.mjs`) and the Firefox auto-update script's tests (`python3 -m unittest discover -s tests -p "test_*.py"`).
-- The server side is in [okjace/Jace](https://github.com/okjace/jace): the `sync` scope, the Jace Browser sign-in client, and `/api/oauth/sync`.
+- The server side is in [okjace/Jace](https://github.com/okjace/jace): the Jace Browser sign-in client. (Sync data no longer goes there; see [docs/sync-storage.md](docs/sync-storage.md).)
 
 ### Jace sync, in detail
 
 1. **Sign in**: Jace Browser is an OAuth public client (`00000000-0000-0000-0000-000000000003`) that signs in with PKCE on `http://127.0.0.1:47613/jace-browser/callback` and asks for `profile sync`. The token is kept in the password manager.
-2. **Sync passphrase**: the first device picks one; a key is derived from it (PBKDF2-SHA256, 600,000 rounds). Jace stores only the salt and a check value, so another device can tell if you typed the right one.
-3. **Each collection** (bookmarks, history, passwords, cookies, tabs, prefs, addons) is one AES-256-GCM blob on Jace with a version number. Devices merge three ways (this device, Jace, and the last state they agreed on), so deletions and edits travel correctly and two devices syncing at once never overwrite each other.
-4. Every 10 minutes, at sign-in, and with **Sync now**.
+2. **Storage**: you pick where the encrypted data lives (`JaceStorage.sys.mjs`): a WebDAV server (username and app password), or Google Drive / Dropbox (OAuth with PKCE; Google only gets the `drive.appdata` scope, so Jace can't see your other files). Each collection is one file in a `Jace Sync` folder (WebDAV) or the app folder.
+3. **Sync passphrase**: the first device picks one; a key is derived from it (PBKDF2-SHA256, 600,000 rounds). The storage holds only the salt and a check value, so another device can tell if you typed the right one.
+4. **Each collection** (bookmarks, history, passwords, cookies, tabs, prefs, addons) is one AES-256-GCM file with a version (the file's ETag or Dropbox rev). A write only succeeds if the file is still at the version the device read, and devices merge three ways (this device, the storage, and the last state they agreed on), so deletions and edits travel correctly and two devices syncing at once never overwrite each other.
+5. Every 10 minutes, at sign-in, and with **Sync now**.
 
 ## License
 

@@ -51,6 +51,13 @@ on:
 permissions:
   contents: read
 
+# Sync's Google Drive / Dropbox app IDs, built into Jace Browser's settings
+# (empty: then sync offers only the WebDAV services). See docs/sync-storage.md.
+env:
+  JACE_GOOGLE_CLIENT_ID: ${{ secrets.JACE_GOOGLE_CLIENT_ID }}
+  JACE_GOOGLE_CLIENT_SECRET: ${{ secrets.JACE_GOOGLE_CLIENT_SECRET }}
+  JACE_DROPBOX_APP_KEY: ${{ secrets.JACE_DROPBOX_APP_KEY }}
+
 # Ordinary pushes (tests only) never cancel a build that's running; a build
 # only waits for the one before it.
 concurrency:

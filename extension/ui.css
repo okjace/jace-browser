@@ -30,7 +30,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover { filter: brightness(0.96); }
 button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
-input:not([type="checkbox"]) {
+input:not([type="checkbox"]), select {
   font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; width: 100%;
 }
 input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

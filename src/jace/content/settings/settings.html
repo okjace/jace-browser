@@ -58,6 +58,36 @@
       <h2>Sync</h2>
       <p id="sync-status" class="muted"></p>
 
+      <div id="storage-on" hidden>
+        <p>Your encrypted sync data is kept in <strong id="storage-where"></strong>.</p>
+        <div class="row"><button id="storage-change">Use somewhere else</button></div>
+      </div>
+
+      <div id="storage-choose" hidden>
+        <h3>Where to keep your sync data</h3>
+        <p class="muted small">Pick the same place on every device. Everything is encrypted on your device before it's uploaded, so the service only ever stores scrambled data it can't read. Jace's own server doesn't keep any of it.</p>
+        <p class="strong">Privacy-focused</p>
+        <form id="webdav-form">
+          <label class="field">Service
+            <select id="webdav-preset"></select>
+          </label>
+          <p id="webdav-help" class="muted small"></p>
+          <label class="field">WebDAV address
+            <input id="webdav-url" type="url" placeholder="https://" required>
+          </label>
+          <label class="field">Username
+            <input id="webdav-user" autocomplete="username" required>
+          </label>
+          <label class="field">App password
+            <input id="webdav-pass" type="password" autocomplete="current-password" required>
+          </label>
+          <button class="primary" type="submit">Connect</button>
+        </form>
+        <p class="strong">Or a big cloud</p>
+        <div id="storage-oauth" class="row"></div>
+        <div class="row"><button id="storage-cancel" hidden>Cancel</button></div>
+      </div>
+
       <form id="passphrase-form" hidden>
         <p id="passphrase-help"></p>
         <label class="field">Sync passphrase
@@ -66,7 +96,7 @@
         <label class="field" id="passphrase-confirm-row">Type it again
           <input id="passphrase-confirm" type="password" autocomplete="new-password" minlength="8">
         </label>
-        <p class="muted small">Your data is encrypted on this device with a key made from this passphrase before it goes to Jace, so Jace can't read it. Jace can't recover it either: if you forget it, you can only start sync over.</p>
+        <p class="muted small">Your data is encrypted on this device with a key made from this passphrase before it's uploaded, so neither Jace nor your storage service can read it. Nobody can recover it either: if you forget it, you can only start sync over.</p>
         <button class="primary" type="submit">Turn on sync</button>
       </form>
 
@@ -87,7 +117,7 @@
         <h3>Start over</h3>
         <div class="row">
           <button id="forget-device">Turn off sync on this device</button>
-          <button id="reset-sync" class="danger">Delete my synced data from Jace</button>
+          <button id="reset-sync" class="danger">Delete my synced data</button>
         </div>
       </div>
     </section>

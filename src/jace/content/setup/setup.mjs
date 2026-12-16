@@ -32,6 +32,13 @@ function browserApi() {
     },
     signIn: () => JaceAccount.signIn(win()),
     hasKey: () => JaceSync.hasKey(),
+    storageInfo: () => JaceSync.storageInfo(),
+    storageProviders: () => JaceSync.storageProviders(),
+    connectStorage: (id) => JaceSync.connectStorage(id, win()),
+    openSyncSettings() {
+      const { JaceSettingsPane } = ChromeUtils.importESModule("chrome://jace/content/JaceSettingsPane.sys.mjs");
+      win().openTrustedLinkIn(JaceSettingsPane.url("sync"), "tab");
+    },
     accountHasSync: () => JaceSync.accountHasSync(),
     setPassphrase: (p) => JaceSync.setPassphrase(p),
     onAccountChange(fn) {
@@ -139,6 +146,13 @@ function previewApi() {
       listeners.forEach((f) => f());
     },
     hasKey: async () => false,
+    storageInfo: async () => (prefs.storage ? { provider: prefs.storage, label: prefs.storage, where: prefs.storage } : null),
+    storageProviders: () => [
+      { id: "google", label: "Google Drive", ready: true },
+      { id: "dropbox", label: "Dropbox", ready: true },
+    ],
+    connectStorage: async (id) => (prefs.storage = id),
+    openSyncSettings: () => (prefs.storage = "webdav"),
     accountHasSync: async () => false,
     setPassphrase: async () => ({ created: true }),
     onAccountChange: (fn) => listeners.push(fn),
@@ -499,10 +513,16 @@ async function renderAccount() {
   $("name").textContent = profile.name;
   $("handle").textContent = `@${profile.username}`;
   if (profile.picture && /^https:/.test(profile.picture)) $("avatar").src = profile.picture;
-  const hasKey = await api.hasKey();
-  $("passphrase-form").hidden = hasKey;
+  const storage = await api.storageInfo();
+  const hasKey = !!storage && (await api.hasKey());
+  $("storage-pick").hidden = !!storage;
+  $("passphrase-form").hidden = !storage || hasKey;
   $("sync-on").hidden = !hasKey;
   $("account-next").textContent = hasKey ? "Continue" : "Skip sync";
+  if (!storage) {
+    renderStorageButtons();
+    return;
+  }
   if (!hasKey) {
     accountHasSync ??= await api.accountHasSync().catch(() => false);
     $("passphrase-help").textContent = accountHasSync
@@ -511,6 +531,36 @@ async function renderAccount() {
     $("passphrase2").hidden = !!accountHasSync;
   }
 }
+
+function renderStorageButtons() {
+  const box = $("storage-buttons");
+  box.replaceChildren();
+  const add = (label, fn, disabled = false) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.disabled = disabled;
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      $("account-error").textContent = "";
+      try {
+        await fn();
+        accountHasSync = null;
+        await renderAccount();
+      } catch (err) {
+        $("account-error").textContent = err.message ?? String(err);
+      } finally {
+        b.disabled = disabled;
+      }
+    });
+    box.append(b);
+  };
+  // The privacy-minded ones need an address and app password: set up in Settings.
+  add("Koofr, pCloud, Nextcloud…", async () => api.openSyncSettings());
+  for (const p of api.storageProviders()) add(p.label, () => api.connectStorage(p.id), !p.ready);
+}
+
+// Coming back from Settings (WebDAV set up there): show the next step.
+window.addEventListener("focus", () => renderAccount().catch(() => {}));
 
 $("sign-in").addEventListener("click", async (e) => {
   e.target.disabled = true;

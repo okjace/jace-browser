@@ -1,8 +1,8 @@
 // node --test tests/*.test.mjs
-// Jace bills for transfer: the extension's real sync code (the same protocol
-// as Jace Browser's JaceSync) against a fake Jace sync server, counting what
-// goes over the wire. Checks it only downloads what changed (If-None-Match /
-// 304), only uploads real changes, and batches uploads.
+// The extension's real sync code (the same protocol as Jace Browser's
+// JaceSync) against a fake WebDAV storage, counting what goes over the wire.
+// Checks it only downloads what changed (If-None-Match / 304), only uploads
+// real changes, and batches uploads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -32,37 +32,41 @@ globalThis.browser = {
   },
 };
 
-// ---- a fake Jace sync server ----
+// ---- a fake WebDAV server (the person's own storage, e.g. Koofr) ----
+// Versions are ETags ("1", "2", ...); GET answers 304 to If-None-Match, PUT
+// honours If-Match / If-None-Match: * like a real WebDAV server.
+const DAV = "https://dav.example/dav/";
 const server = { collections: new Map(), log: [] };
 globalThis.fetch = async (url, options = {}) => {
-  const name = new URL(url).pathname.replace("/api/oauth/sync/", "");
+  const path = decodeURIComponent(new URL(url).pathname);
+  const name = path.replace("/dav/Jace Sync/", "").replace(/\.jace$/, "").replace(/\/$/, "");
   const method = options.method ?? "GET";
   const headers = options.headers ?? {};
   const have = server.collections.get(name);
   const entry = { method, name, ifNoneMatch: headers["If-None-Match"] ?? null, status: 0, bytes: 0 };
   server.log.push(entry);
-  const reply = (status, body) => {
+  assert.equal(headers.Authorization, `Basic ${btoa("me@example.com:app-password")}`);
+  const reply = (status, body = "", extra = {}) => {
     entry.status = status;
-    const text = body === undefined ? "" : JSON.stringify(body);
-    entry.bytes = text.length;
-    return new Response(status === 304 ? null : text, { status });
+    entry.bytes = body.length;
+    return new Response(status === 304 ? null : body, { status, headers: extra });
   };
+  if (method === "MKCOL") return reply(path === "/dav/Jace Sync/" && !server.folder ? ((server.folder = true), 201) : 405);
   if (method === "GET") {
-    if (!have) return reply(404, { error: "not_found" });
+    if (!have) return reply(404);
     if (entry.ifNoneMatch === `"${have.version}"`) return reply(304);
-    return reply(200, { version: have.version, payload: have.payload });
+    return reply(200, have.payload, { ETag: `"${have.version}"` });
   }
   if (method === "PUT") {
-    const expected = Number(String(headers["If-Match"]).replace(/"/g, ""));
-    if ((have?.version ?? 0) !== expected) return reply(412, { error: "conflict" });
-    const body = JSON.parse(options.body);
-    entry.bytes = options.body.length;
+    const ok = headers["If-None-Match"] === "*" ? !have : headers["If-Match"] === `"${have?.version}"`;
+    if (!ok) return reply(412);
     const version = (have?.version ?? 0) + 1;
-    server.collections.set(name, { version, payload: body.payload });
-    entry.status = 200;
-    return new Response(JSON.stringify({ version }), { status: 200 });
+    server.collections.set(name, { version, payload: options.body });
+    entry.status = 201;
+    entry.bytes = options.body.length;
+    return new Response(null, { status: 201, headers: { ETag: `"${version}"` } });
   }
-  return reply(405, {});
+  return reply(405);
 };
 
 const { JaceCrypto } = await import("../extension/lib/crypto.js");
@@ -72,7 +76,8 @@ const sync = await import("../extension/lib/sync.js");
 const salt = JaceCrypto.newSalt();
 const key = await JaceCrypto.deriveKey("correct horse battery", salt, 1000);
 server.collections.set("keys", { version: 1, payload: JaceCrypto.encodeKeysRecord(await JaceCrypto.makeKeysRecord(key, salt, 1000)) });
-await browser.storage.local.set({ token: "t", profile: { sub: "u1", name: "Test" }, syncKey: key, deviceId: "dev-1" });
+const storageAccount = { provider: "webdav", label: "Test DAV", url: DAV, username: "me@example.com", password: "app-password" };
+await browser.storage.local.set({ token: "t", profile: { sub: "u1", name: "Test" }, syncKey: key, deviceId: "dev-1", storageAccount });
 // Only the history collection, to keep the counts readable.
 for (const name of sync.ENGINE_NAMES) await sync.setEngineEnabled(name, name === "history");
 
@@ -91,7 +96,7 @@ test("first sync uploads history once", async () => {
   assert.equal(server.collections.get("history").version, 1);
 });
 
-test("nothing changed: Jace answers 304 for every collection, nothing is uploaded", async () => {
+test("nothing changed: the storage answers 304 for every collection, nothing is uploaded", async () => {
   server.log.length = 0;
   await sync.syncNow();
   const gets = server.log.filter((e) => e.method === "GET");

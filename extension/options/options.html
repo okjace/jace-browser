@@ -30,11 +30,33 @@
       <h2>Sync</h2>
       <p class="muted" id="sync-status"></p>
 
+      <div id="storage-on" hidden>
+        <p>Your encrypted sync data is kept in <strong id="storage-where"></strong>.</p>
+        <div class="row"><button id="storage-change">Use somewhere else</button></div>
+      </div>
+
+      <div id="storage-choose" hidden>
+        <h2 class="sub">Where to keep your sync data</h2>
+        <p class="muted small">Pick the same place as on your other devices (Jace Browser too). Everything is encrypted in this browser before it's uploaded, so the service only stores scrambled data it can't read. Jace's own server doesn't keep any of it.</p>
+        <p><strong>Privacy-focused</strong></p>
+        <form id="webdav-form">
+          <select id="webdav-preset"></select>
+          <p id="webdav-help" class="muted small"></p>
+          <input id="webdav-url" type="url" placeholder="WebDAV address (https://…)" required>
+          <input id="webdav-user" placeholder="Username" autocomplete="username" required>
+          <input id="webdav-pass" type="password" placeholder="App password" autocomplete="current-password" required>
+          <button class="primary" type="submit">Connect</button>
+        </form>
+        <p><strong>Or a big cloud</strong></p>
+        <div class="row" id="storage-oauth"></div>
+        <div class="row"><button id="storage-cancel" hidden>Cancel</button></div>
+      </div>
+
       <form id="passphrase-form" hidden>
         <p id="passphrase-help"></p>
         <input id="passphrase" type="password" placeholder="Sync passphrase" minlength="8" required>
         <input id="passphrase2" type="password" placeholder="Type it again" minlength="8">
-        <p class="muted small">Your data is encrypted in this browser with a key made from this passphrase before it goes to Jace, so Jace can't read it. Jace can't recover it either: if you forget it, you can only start sync over.</p>
+        <p class="muted small">Your data is encrypted in this browser with a key made from this passphrase before it's uploaded, so neither Jace nor your storage service can read it. Nobody can recover it either: if you forget it, you can only start sync over.</p>
         <button class="primary" type="submit">Turn on sync</button>
       </form>
 
@@ -50,12 +72,12 @@
         <h2 class="sub">Start over</h2>
         <div class="row">
           <button id="forget">Turn off sync here</button>
-          <button class="danger" id="reset">Delete my synced data from Jace</button>
+          <button class="danger" id="reset">Delete my synced data</button>
         </div>
       </div>
     </section>
 
-    <p class="muted small">Works with Jace Browser: both use the same Jace account, sync passphrase and encrypted sync data. <a href="https://github.com/okjace/jace-browser/tree/main/extension" target="_blank">Source code</a></p>
+    <p class="muted small">Works with Jace Browser: both use the same storage, sync passphrase and encrypted sync data. <a href="https://github.com/okjace/jace-browser/tree/main/extension" target="_blank">Source code</a></p>
   </main>
 </body>
 </html>

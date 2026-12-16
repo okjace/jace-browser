@@ -78,6 +78,12 @@ pref("jace.account.clientId", "00000000-0000-0000-0000-000000000003");
 pref("jace.account.redirectPort", 47613);
 pref("jace.sync.enabled", true);
 pref("jace.sync.intervalSeconds", 600);
+// Sync data lives in the person's own Google Drive or Dropbox. The app IDs
+// are filled in when Jace Browser is built (GitHub secrets
+// JACE_GOOGLE_CLIENT_ID, JACE_GOOGLE_CLIENT_SECRET, JACE_DROPBOX_APP_KEY).
+pref("jace.sync.google.clientId", "");
+pref("jace.sync.google.clientSecret", "");
+pref("jace.sync.dropbox.appKey", "");
 pref("jace.sync.engine.bookmarks", true);
 pref("jace.sync.engine.history", true);
 pref("jace.sync.engine.passwords", true);

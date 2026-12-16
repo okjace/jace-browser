@@ -140,6 +140,7 @@ button {
 button:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
 button:active { transform: scale(0.97); }
 button:disabled { opacity: 0.6; cursor: default; }
+.storage-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 button.primary {

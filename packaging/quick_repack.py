@@ -45,6 +45,22 @@ QUICK_OK = [
 ]
 
 
+# Sync's Google Drive / Dropbox app IDs, from GitHub secrets (as scripts/build.py).
+STORAGE_APP_ENV = {
+    "JACE_GOOGLE_CLIENT_ID": "jace.sync.google.clientId",
+    "JACE_GOOGLE_CLIENT_SECRET": "jace.sync.google.clientSecret",
+    "JACE_DROPBOX_APP_KEY": "jace.sync.dropbox.appKey",
+}
+
+
+def storage_app_prefs():
+    return "".join(
+        f"pref({json.dumps(pref)}, {json.dumps(os.environ[env].strip())});\n"
+        for env, pref in STORAGE_APP_ENV.items()
+        if os.environ.get(env, "").strip()
+    )
+
+
 def run(cmd, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
     subprocess.run([str(c) for c in cmd], check=True, **kw)
@@ -91,6 +107,7 @@ def install(d, version):
         (Path(t) / rel).parent.mkdir(parents=True)
         text = (SRC / "defaults" / "jace-prefs.js").read_text()
         text += f'\n// Set by packaging/quick_repack.py\npref("jace.version", "{version}");\n'
+        text += storage_app_prefs()
         (Path(t) / rel).write_text(text)
         run(["zip", "-q", omni, rel], cwd=t)
     run(["unzip", "-tq", omni])

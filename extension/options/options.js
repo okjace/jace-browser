@@ -11,6 +11,11 @@ import {
   setEngineEnabled,
   setPassphrase,
   status,
+  storageInfo,
+  storageProviders,
+  webdavPresets,
+  connectStorage,
+  connectWebDav,
   syncNow,
   remoteAddons,
 } from "../lib/sync.js";
@@ -45,6 +50,7 @@ async function busy(button, fn) {
 }
 
 let accountHas = null;
+let choosingStorage = false;
 
 async function render() {
   const p = await profile();
@@ -57,9 +63,20 @@ async function render() {
   if (p.picture && /^https:/.test(p.picture)) $("avatar").src = p.picture;
   $("auto-sign-in").checked = await get("autoSignIn", true);
 
-  const keyed = await hasKey();
-  $("passphrase-form").hidden = keyed;
-  $("sync-on").hidden = !keyed;
+  const storage = await storageInfo();
+  const keyed = !!storage && (await hasKey());
+  const choose = !storage || choosingStorage;
+  $("storage-choose").hidden = !choose;
+  $("storage-cancel").hidden = !storage;
+  $("storage-on").hidden = !storage || choose;
+  $("passphrase-form").hidden = !storage || choose || keyed;
+  $("sync-on").hidden = !keyed || choose;
+  if (storage) $("storage-where").textContent = storage.where;
+  if (choose) {
+    $("sync-status").textContent = "";
+    renderStorageChoices();
+    return;
+  }
   if (!keyed) {
     $("sync-status").textContent = "";
     accountHas ??= await accountHasSync().catch(() => false);
@@ -134,6 +151,64 @@ async function render() {
   }
 }
 
+function renderStorageChoices() {
+  const oauth = $("storage-oauth");
+  oauth.replaceChildren();
+  for (const p of storageProviders()) {
+    const b = document.createElement("button");
+    b.textContent = `Connect ${p.label}`;
+    b.disabled = !p.ready;
+    if (!p.ready) b.title = `This version of the extension isn't set up for ${p.label} yet.`;
+    b.addEventListener("click", () =>
+      busy(b, async () => {
+        await connectStorage(p.id);
+        choosingStorage = false;
+        accountHas = null;
+        notice(`Connected ${p.label}. Now enter your sync passphrase.`);
+        render();
+      }),
+    );
+    oauth.append(b);
+  }
+  const select = $("webdav-preset");
+  if (!select.options.length) {
+    for (const [id, preset] of Object.entries(webdavPresets())) select.append(new Option(preset.label, id));
+    showPreset();
+  }
+}
+
+function showPreset() {
+  const preset = webdavPresets()[$("webdav-preset").value];
+  $("webdav-help").textContent = `${preset.about[0].toUpperCase()}${preset.about.slice(1)}. ${preset.help}`;
+  $("webdav-url").value = preset.url;
+}
+
+$("webdav-preset").addEventListener("change", showPreset);
+$("webdav-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await busy(e.target.querySelector("button"), async () => {
+    const label = await connectWebDav({
+      preset: $("webdav-preset").value,
+      url: $("webdav-url").value,
+      username: $("webdav-user").value.trim(),
+      password: $("webdav-pass").value,
+    });
+    $("webdav-pass").value = "";
+    choosingStorage = false;
+    accountHas = null;
+    notice(`Connected ${label}. Now enter your sync passphrase.`);
+  });
+  render();
+});
+$("storage-change").addEventListener("click", () => {
+  choosingStorage = true;
+  render();
+});
+$("storage-cancel").addEventListener("click", () => {
+  choosingStorage = false;
+  render();
+});
+
 $("sign-in").addEventListener("click", () => busy($("sign-in"), startSignIn));
 $("sign-out").addEventListener("click", () => busy($("sign-out"), async () => {
   await signOut();
@@ -163,10 +238,11 @@ $("forget").addEventListener("click", () => busy($("forget"), async () => {
   accountHas = null;
 }));
 $("reset").addEventListener("click", () => busy($("reset"), async () => {
-  if (!confirm("Delete everything synced to your Jace account? Your devices keep their own copies but stop syncing until you set a new passphrase.")) return;
+  const where = (await storageInfo())?.label ?? "your storage";
+  if (!confirm(`Delete everything synced to ${where}? Your devices keep their own copies but stop syncing until you set a new passphrase.`)) return;
   await resetAccountData();
   accountHas = false;
-  notice("Your synced data was deleted from Jace.");
+  notice(`Your synced data was deleted from ${where}.`);
 }));
 
 browser.runtime.onMessage.addListener((msg) => {

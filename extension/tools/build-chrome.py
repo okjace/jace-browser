@@ -16,6 +16,11 @@ from pathlib import Path
 
 EXT = Path(__file__).resolve().parents[1]
 SKIP = {"tools", "README.md", "manifest.json", "web-ext-artifacts"}
+# Fixes the Chrome extension's ID (jpdmmdjoiainfdbhjmekicfkgealhdef) for every
+# install, so its sign-in return address for Google Drive / Dropbox
+# (https://jpdmmdjoiainfdbhjmekicfkgealhdef.chromiumapp.org/jace-sync) never
+# changes. This is only the public half; nothing secret.
+CHROME_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtZEBvqlqvNf2uDQitQhmoW1vVg4I7NqaE3E+Qz/RANHiyulMh6SRyoji0x3+XcyfiG2VNdrpZ1oHvk6FkkXO/LTUPSDW/nX/MyF9Rf1K9/7Ryb86oz7NcvzddkHlnnO3NxrwoMGxEhfP1FF7dlOsxrldOJf8W7HwC7jY0owuNefHsPZJfcuOckVBUSt8xCCF0o4ftPptM7ZPnQF0GigI9OIceO1q+Xw2WirPbnTS1iBe8IgsWM1VMO0F/eB3uaZRH0Pb7B2n/fHT5WAJ8dk4obdAvJWqxJV36ViKkpDg0lUyP6QVn2Cw/kVnWr48rMaMaM4YJqR+dERfD2D2+RLJiwIDAQAB"
 
 
 def chrome_manifest(firefox: dict) -> dict:
@@ -27,6 +32,7 @@ def chrome_manifest(firefox: dict) -> dict:
     perms.append("declarativeNetRequestWithHostAccess")
     m["permissions"] = perms
     m["minimum_chrome_version"] = "121"
+    m["key"] = CHROME_KEY
     m["description"] = m["description"].replace("in Firefox", "in Chrome")
     return m
 

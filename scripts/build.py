@@ -346,6 +346,25 @@ def write_mozconfig(target):
     (ENGINE / "mozconfig").write_text(text)
 
 
+STORAGE_APP_ENV = {
+    "JACE_GOOGLE_CLIENT_ID": "jace.sync.google.clientId",
+    "JACE_GOOGLE_CLIENT_SECRET": "jace.sync.google.clientSecret",
+    "JACE_DROPBOX_APP_KEY": "jace.sync.dropbox.appKey",
+}
+
+
+def storage_app_prefs() -> str:
+    """Sync's Google Drive / Dropbox app IDs, from the build's environment (GitHub secrets)."""
+    lines = []
+    for env, pref in STORAGE_APP_ENV.items():
+        value = os.environ.get(env, "").strip()
+        if value:
+            lines.append(f"pref({json.dumps(pref)}, {json.dumps(value)});")
+        else:
+            print(f"note: {env} isn't set; sync can't use that service in this build", flush=True)
+    return "".join(f"{l}\n" for l in lines)
+
+
 def prepare(args):
     if not (ENGINE / "mach").exists():
         sys.exit("No Firefox source in engine/. Run: python3 scripts/build.py download")
@@ -355,6 +374,7 @@ def prepare(args):
     shutil.copytree(ROOT / "src" / "jace", jace_dir, ignore=shutil.ignore_patterns("README.md"))
     with open(jace_dir / "defaults" / "jace-prefs.js", "a") as f:
         f.write(f'\n// Set by scripts/build.py\npref("jace.version", "{VERSION}");\n')
+        f.write(storage_app_prefs())
 
     helper = Path(args.usb_helper) if args.usb_helper else default_usb_helper(args.platform)
     if helper and helper.exists():

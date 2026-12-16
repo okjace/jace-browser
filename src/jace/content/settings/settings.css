@@ -115,7 +115,7 @@ button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--dan
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; max-width: 360px; }
 .field.inline { flex-direction: row; align-items: center; gap: 10px; display: inline-flex; }
 
-input:not([type="checkbox"], [type="color"]) {
+input:not([type="checkbox"], [type="color"]), select {
   font: inherit;
   padding: 7px 10px;
   border-radius: 8px;

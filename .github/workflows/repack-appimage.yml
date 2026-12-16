@@ -15,6 +15,11 @@ on:
 permissions:
   contents: write
 
+env:
+  JACE_GOOGLE_CLIENT_ID: ${{ secrets.JACE_GOOGLE_CLIENT_ID }}
+  JACE_GOOGLE_CLIENT_SECRET: ${{ secrets.JACE_GOOGLE_CLIENT_SECRET }}
+  JACE_DROPBOX_APP_KEY: ${{ secrets.JACE_DROPBOX_APP_KEY }}
+
 jobs:
   repack:
     runs-on: ubuntu-latest
@@ -39,6 +44,7 @@ jobs:
               p=defaults/preferences/jace-prefs.js; ver=$(grep '"jace.version"' "$p" || true)
               cp "$SRC/defaults/jace-prefs.js" "$p"
               if [ -n "$ver" ]; then printf '\n// Set by scripts/build.py\n%s\n' "$ver" >> "$p"; fi
+              python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import quick_repack; print(quick_repack.storage_app_prefs(), end="")' "$GITHUB_WORKSPACE/packaging" >> "$p"
               zip -q "$o" "$p" )
             unzip -tq "$o"
           }

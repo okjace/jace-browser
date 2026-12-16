@@ -110,15 +110,28 @@ $("device-name").addEventListener("change", (e) => {
 
 let accountHasSync = null;
 
+let choosingStorage = false;
+
 async function renderSync() {
   const signedIn = JaceAccount.signedIn;
   const status = JaceSync.status;
-  const hasKey = signedIn && (await JaceSync.hasKey());
-  $("passphrase-form").hidden = !signedIn || hasKey;
-  $("sync-on").hidden = !hasKey;
+  const storage = signedIn ? await JaceSync.storageInfo() : null;
+  const hasKey = !!storage && (await JaceSync.hasKey());
+  const choose = signedIn && (!storage || choosingStorage);
+  $("storage-choose").hidden = !choose;
+  $("storage-cancel").hidden = !storage;
+  $("storage-on").hidden = !storage || choose;
+  $("passphrase-form").hidden = !storage || choose || hasKey;
+  $("sync-on").hidden = !hasKey || choose;
 
   if (!signedIn) {
     $("sync-status").textContent = "Sign in to your Jace account to use sync.";
+    return;
+  }
+  if (storage) $("storage-where").textContent = storage.where;
+  if (choose) {
+    renderStorageChoices();
+    $("sync-status").textContent = "";
     return;
   }
   if (!hasKey) {
@@ -209,6 +222,67 @@ async function renderSync() {
   }
 }
 
+function renderStorageChoices() {
+  const oauth = $("storage-oauth");
+  oauth.replaceChildren();
+  for (const p of JaceSync.storageProviders()) {
+    const b = document.createElement("button");
+    b.textContent = `Connect ${p.label}`;
+    b.disabled = !p.ready;
+    if (!p.ready) b.title = `This build of Jace Browser isn't set up for ${p.label} yet.`;
+    b.addEventListener("click", () =>
+      busy(b, async () => {
+        notice(`Allow Jace in the ${p.label} tab that just opened…`);
+        await JaceSync.connectStorage(p.id, browserWindow());
+        choosingStorage = false;
+        accountHasSync = null;
+        notice(`Connected ${p.label}. Now enter your sync passphrase.`);
+        renderSync();
+      }),
+    );
+    oauth.append(b);
+  }
+  const select = $("webdav-preset");
+  if (!select.options.length) {
+    for (const [id, preset] of Object.entries(JaceSync.webdavPresets())) {
+      select.append(new Option(preset.label, id));
+    }
+    showPreset();
+  }
+}
+
+function showPreset() {
+  const preset = JaceSync.webdavPresets()[$("webdav-preset").value];
+  $("webdav-help").textContent = `${preset.about[0].toUpperCase()}${preset.about.slice(1)}. ${preset.help}`;
+  $("webdav-url").value = preset.url;
+}
+
+$("webdav-preset").addEventListener("change", showPreset);
+$("webdav-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await busy(e.submitter ?? e.target.querySelector("button"), async () => {
+    const label = await JaceSync.connectWebDav({
+      preset: $("webdav-preset").value,
+      url: $("webdav-url").value,
+      username: $("webdav-user").value.trim(),
+      password: $("webdav-pass").value,
+    });
+    $("webdav-pass").value = "";
+    choosingStorage = false;
+    accountHasSync = null;
+    notice(`Connected ${label}. Now enter your sync passphrase.`);
+  });
+  renderSync();
+});
+$("storage-change").addEventListener("click", () => {
+  choosingStorage = true;
+  renderSync();
+});
+$("storage-cancel").addEventListener("click", () => {
+  choosingStorage = false;
+  renderSync();
+});
+
 $("passphrase-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const pass = $("passphrase").value;
@@ -233,12 +307,13 @@ $("forget-device").addEventListener("click", (e) =>
 );
 $("reset-sync").addEventListener("click", (e) =>
   busy(e.target, async () => {
-    if (!window.confirm("Delete everything Jace Browser synced to your Jace account? Your other devices keep their own copies but stop syncing until you set a new passphrase.")) {
+    const where = (await JaceSync.storageInfo())?.label ?? "your storage";
+    if (!window.confirm(`Delete everything Jace synced to ${where}? Your other devices keep their own copies but stop syncing until you set a new passphrase.`)) {
       return;
     }
     await JaceSync.resetAccountData();
     accountHasSync = false;
-    notice("Your synced data was deleted from Jace.");
+    notice(`Your synced data was deleted from ${where}.`);
   }),
 );
 

@@ -7,21 +7,38 @@
  * open tabs, a few settings, and the add-on list the same on every Jace
  * Browser signed in to the same Jace account.
  *
- * Storage is Jace's /api/oauth/sync (one encrypted blob per collection, with
- * a version number for optimistic concurrency). Encryption is JaceCrypto;
- * merging is JaceMerge; what each collection contains is JaceEngines.
+ * Storage is the person's own Google Drive, Dropbox or WebDAV server
+ * (JaceStorage: one encrypted file per collection in a private folder, with
+ * a version for optimistic concurrency); Jace's server doesn't hold any of
+ * it. Encryption is JaceCrypto; merging is JaceMerge; what each collection
+ * contains is JaceEngines.
  *
- * The first time a Jace account turns on sync, the person picks a sync
- * passphrase. On each other device they sign in to Jace and enter the same
- * passphrase once; after that sync (and the sign-ins to every site they were
- * signed in to) just happens.
+ * The first time, the person connects their storage (Google Drive, Dropbox,
+ * Koofr, pCloud, a Nextcloud, ...) and picks a sync passphrase. On each
+ * other device they connect the same storage and enter the same passphrase
+ * once; after that sync (and the sign-ins to every site they were signed in
+ * to) just happens.
  */
 
 import { JaceAccount } from "chrome://jace/content/JaceAccount.sys.mjs";
 import { JaceSecrets } from "chrome://jace/content/JaceSecrets.sys.mjs";
+import { JaceSettingsPane } from "chrome://jace/content/JaceSettingsPane.sys.mjs";
 import { JaceCrypto } from "chrome://jace/content/sync/JaceCrypto.sys.mjs";
 import { threeWayMerge, sameRecord } from "chrome://jace/content/sync/JaceMerge.sys.mjs";
 import { ENGINES } from "chrome://jace/content/sync/JaceEngines.sys.mjs";
+import {
+  PROVIDERS,
+  WEBDAV_PRESETS,
+  webdavAccount,
+  providerReady,
+  makeAuth,
+  makeStorage,
+  newSignIn,
+  authorizeUrl,
+  codeFromRedirect,
+  finishSignIn,
+  revoke,
+} from "chrome://jace/content/sync/JaceStorage.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -30,6 +47,11 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const KEY_SECRET = "sync-key";
+const STORAGE_SECRET = "sync-storage";
+// Where Google / Dropbox send the person back after they allow access. Nothing
+// listens there: the request is caught before it leaves the browser.
+const STORAGE_REDIRECT_URI = "http://localhost:47231/jace-sync-connected";
+const CONNECT_TIMEOUT_MS = 10 * 60 * 1000;
 const PREF_STATUS = "jace.sync.status";
 const DEVICE_STALE_MS = 30 * 24 * 60 * 60 * 1000;
 export const SYNC_STATUS_TOPIC = "jace-sync-status";
@@ -59,10 +81,10 @@ async function writeBase(name, data) {
 }
 
 /**
- * What this device knows about each collection on Jace: { [name]: { version,
+ * What this device knows about each collection in storage: { [name]: { version,
  * uploaded } } (plus the small keys record itself, as `keys.payload`). The
- * saved copy (base) is what Jace had at `version`, so when Jace says nothing
- * changed (304) the copy is used instead of downloading it again.
+ * saved copy (base) is what the storage had at `version`, so when nothing
+ * changed the copy is used instead of downloading it again.
  */
 function metaFile() {
   return PathUtils.join(PathUtils.profileDir, "jace-sync", "_meta.json");
@@ -83,7 +105,7 @@ async function writeMeta(meta) {
 
 /**
  * Upload a changed collection at most this often (unless you press Sync
- * now). Jace bills for transfer, and history and cookies change constantly
+ * now). Each upload is a whole collection, and history and cookies change constantly
  * while you browse, so their changes are batched longer.
  */
 const UPLOAD_EVERY_MS = { history: 15 * 60 * 1000, cookies: 15 * 60 * 1000 };
@@ -93,56 +115,54 @@ async function clearBases() {
   await IOUtils.remove(PathUtils.join(PathUtils.profileDir, "jace-sync"), { recursive: true, ignoreAbsent: true });
 }
 
-async function api(path, options) {
-  const response = await JaceAccount.fetch(`/api/oauth/sync${path}`, options);
-  if (response.status === 403) {
-    const body = await response.json().catch(() => ({}));
-    throw new JaceSyncError(
-      body.error || "forbidden",
-      body.error === "insufficient_scope"
-        ? "Jace didn't allow sync for this sign-in. Sign out and sign in again."
-        : body.error_description || "Jace refused the sync request.",
-    );
+/** The app IDs Jace Browser was built with (from GitHub secrets; see docs). */
+function storageConfig() {
+  const pref = (name) => Services.prefs.getStringPref(name, "");
+  return {
+    google: { clientId: pref("jace.sync.google.clientId"), clientSecret: pref("jace.sync.google.clientSecret") },
+    dropbox: { clientId: pref("jace.sync.dropbox.appKey") },
+  };
+}
+
+async function loadTokens() {
+  const text = await JaceSecrets.get(STORAGE_SECRET);
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
   }
-  return response;
+}
+
+async function saveTokens(tokens) {
+  await JaceSecrets.set(STORAGE_SECRET, JSON.stringify(tokens));
+}
+
+let storageCache = null;
+
+async function storage() {
+  const tokens = await loadTokens();
+  if (!tokens) {
+    throw new JaceSyncError("no_storage", "Choose where to keep your sync data first.");
+  }
+  if (storageCache?.provider !== tokens.provider) {
+    const auth = makeAuth(storageConfig(), { load: loadTokens, save: saveTokens });
+    storageCache = { provider: tokens.provider, storage: makeStorage(tokens, auth) };
+  }
+  return storageCache.storage;
 }
 
 /**
  * Downloads a collection. With `knownVersion` (the version this device has a
- * copy of), Jace answers 304 with no body if it hasn't changed:
- * { notModified: true } then, and the copy is used.
+ * copy of), nothing is downloaded if it hasn't changed: { notModified: true }
+ * then, and the copy is used.
  */
 async function getCollection(name, knownVersion = 0) {
-  const headers = knownVersion > 0 ? { "If-None-Match": `"${knownVersion}"` } : {};
-  const response = await api(`/${name}`, { headers });
-  if (response.status === 304) {
-    return { version: knownVersion, payload: null, notModified: true };
-  }
-  if (response.status === 404) {
-    return { version: 0, payload: null };
-  }
-  if (!response.ok) {
-    throw new JaceSyncError("server", `Jace sync answered ${response.status}.`);
-  }
-  const body = await response.json();
-  return { version: body.version, payload: body.payload, updatedBy: body.updated_by };
+  return (await storage()).get(name, knownVersion);
 }
 
 /** Returns the new version, or null on a version conflict. */
 async function putCollection(name, payload, version) {
-  const response = await api(`/${name}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", "If-Match": `"${version}"` },
-    body: JSON.stringify({ payload, device: JaceAccount.deviceName }),
-  });
-  if (response.status === 412) {
-    return null;
-  }
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new JaceSyncError(body.error || "server", body.error_description || `Jace sync answered ${response.status}.`);
-  }
-  return (await response.json()).version;
+  return (await storage()).put(name, payload, version);
 }
 
 let timer = null;
@@ -183,10 +203,130 @@ export const JaceSync = {
     return !!(await JaceSecrets.get(KEY_SECRET));
   },
 
-  /** Whether this Jace account already has sync set up (from another device). */
+  /** Whether the connected Drive / Dropbox already has sync data (from another device). */
   async accountHasSync() {
     const keys = await getCollection("keys");
-    return keys.version > 0;
+    return !!keys.version;
+  },
+
+  /** [{ id, label, where, ready }] - ready is false if this build has no app ID for it. */
+  storageProviders() {
+    const config = storageConfig();
+    return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, where: p.where, ready: providerReady(id, config) }));
+  },
+
+  /** WebDAV services offered (Koofr, pCloud, Nextcloud, other): { id: { label, about, url, help } }. */
+  webdavPresets() {
+    return WEBDAV_PRESETS;
+  },
+
+  /** "google", "dropbox", "webdav", or null when no storage is connected. */
+  async storageProvider() {
+    return (await loadTokens())?.provider ?? null;
+  },
+
+  /** { provider, label, where } of the connected storage, or null. */
+  async storageInfo() {
+    const t = await loadTokens();
+    if (!t) return null;
+    if (t.provider === "webdav") return { provider: "webdav", label: t.label, where: `a "Jace Sync" folder on ${t.label} (${new URL(t.url).hostname})` };
+    return { provider: t.provider, label: PROVIDERS[t.provider]?.label ?? t.provider, where: PROVIDERS[t.provider]?.where ?? "" };
+  },
+
+  /**
+   * Keeps sync data on a WebDAV server (Koofr, pCloud, a Nextcloud, ...):
+   * { preset, url, username, password }. Checks it works first.
+   */
+  async connectWebDav(details) {
+    const account = webdavAccount(details);
+    const test = makeStorage(account);
+    await test.get("keys"); // makes the folder and proves the login works
+    await this._useStorage(account);
+    return account.label;
+  },
+
+  async _useStorage(account) {
+    const old = await loadTokens();
+    await saveTokens(account);
+    storageCache = null;
+    if (old && old.refresh && old.refresh !== account.refresh) {
+      await revoke(old);
+    }
+    // New storage, new start: versions and the key belong to the old one.
+    await this.forgetDevice();
+    // Sync data no longer lives on Jace's server: remove what an older Jace
+    // Browser left there (best effort).
+    if (JaceAccount.signedIn) {
+      JaceAccount.fetch("/api/oauth/sync", { method: "DELETE" }).catch(() => {});
+    }
+  },
+
+  /**
+   * Lets the person allow Jace to use their Google Drive or Dropbox (in a
+   * new tab), then keeps sync data there. Switching storage starts this
+   * device over: it asks for the sync passphrase again.
+   */
+  async connectStorage(provider, win) {
+    const config = storageConfig();
+    if (!providerReady(provider, config)) {
+      throw new JaceSyncError("not_configured", `This build of Jace Browser can't use ${PROVIDERS[provider]?.label ?? provider} yet.`);
+    }
+    win ??= Services.wm.getMostRecentWindow("navigator:browser");
+    if (!win) {
+      throw new JaceSyncError("no_window", "Open a browser window first.");
+    }
+    const { verifier, challenge, state } = await newSignIn();
+    const url = authorizeUrl(provider, config, { redirectUri: STORAGE_REDIRECT_URI, challenge, state });
+    const redirected = await new Promise((resolve, reject) => {
+      const observer = {
+        observe: (subject) => {
+          let channel;
+          try {
+            channel = subject.QueryInterface(Ci.nsIHttpChannel);
+          } catch {
+            return;
+          }
+          const spec = channel.URI.spec;
+          if (!spec.startsWith(STORAGE_REDIRECT_URI) || new URL(spec).searchParams.get("state") !== state) {
+            return;
+          }
+          channel.cancel(Cr.NS_BINDING_ABORTED);
+          const browser = channel.loadInfo?.browsingContext?.top?.embedderElement;
+          done();
+          browser?.loadURI?.(Services.io.newURI(JaceSettingsPane.url("sync")), {
+            triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          });
+          resolve(spec);
+        },
+      };
+      const timer = lazy.setTimeout(() => {
+        done();
+        reject(new JaceSyncError("timeout", "Connecting took too long. Try again."));
+      }, CONNECT_TIMEOUT_MS);
+      const done = () => {
+        lazy.clearTimeout(timer);
+        try {
+          Services.obs.removeObserver(observer, "http-on-modify-request");
+        } catch {}
+      };
+      Services.obs.addObserver(observer, "http-on-modify-request");
+      const tab = win.gBrowser.addTrustedTab(url, { inBackground: false });
+      win.gBrowser.selectedTab = tab;
+    });
+    const code = codeFromRedirect(redirected, state);
+    const tokens = await finishSignIn(provider, config, { code, verifier, redirectUri: STORAGE_REDIRECT_URI });
+    await this._useStorage(tokens);
+    return provider;
+  },
+
+  /** Stops using the connected storage on this device (its data stays there). */
+  async disconnectStorage() {
+    const tokens = await loadTokens();
+    await JaceSecrets.remove(STORAGE_SECRET);
+    storageCache = null;
+    await revoke(tokens);
+    await this.forgetDevice();
+    setStatus({ state: "needs-storage" });
   },
 
   /**
@@ -204,7 +344,7 @@ export const JaceSync = {
     }
     const keys = await getCollection("keys");
     let created = false;
-    if (keys.version > 0) {
+    if (keys.version) {
       const record = JaceCrypto.decodeKeysRecord(keys.payload);
       const key = await JaceCrypto.deriveKey(passphrase, record.salt, record.rounds);
       if (!(await JaceCrypto.checkKey(key, record))) {
@@ -229,12 +369,9 @@ export const JaceSync = {
     return { created };
   },
 
-  /** Deletes all synced data on Jace and forgets the key everywhere (other devices will ask for a new passphrase). */
+  /** Deletes all synced data from the connected storage and forgets the key everywhere (other devices will ask for a new passphrase). */
   async resetAccountData() {
-    const response = await api("", { method: "DELETE" });
-    if (!response.ok) {
-      throw new JaceSyncError("server", `Jace sync answered ${response.status}.`);
-    }
+    await (await storage()).deleteAll();
     await this.forgetDevice();
   },
 
@@ -323,6 +460,10 @@ export const JaceSync = {
     if (!JaceAccount.signedIn) {
       return;
     }
+    if (!(await loadTokens())) {
+      setStatus({ state: "needs-storage" });
+      return;
+    }
     const key = await JaceSecrets.get(KEY_SECRET);
     if (!key) {
       setStatus({ state: "needs-passphrase" });
@@ -334,7 +475,7 @@ export const JaceSync = {
       const meta = await readMeta();
       const keys = await getCollection("keys", meta.keys?.payload ? meta.keys.version : 0);
       const keysPayload = keys.notModified ? meta.keys.payload : keys.payload;
-      if (keys.version === 0 || !(await JaceCrypto.checkKey(key, JaceCrypto.decodeKeysRecord(keysPayload)))) {
+      if (!keys.version || !(await JaceCrypto.checkKey(key, JaceCrypto.decodeKeysRecord(keysPayload)))) {
         await this.forgetDevice();
         return;
       }
@@ -350,7 +491,7 @@ export const JaceSync = {
         try {
           await this._syncEngine(engine, key, { force });
         } catch (e) {
-          if (e?.code === "signed_out") {
+          if (e?.code === "signed_out" || e?.code === "storage_signed_out") {
             throw e;
           }
           console.error(`Jace sync: ${engine.name} failed`, e);
@@ -369,7 +510,7 @@ export const JaceSync = {
     for (let attempt = 0; attempt < 3; attempt++) {
       const meta = await readMeta();
       const known = meta[engine.name];
-      // Only download it if it changed since this device's copy (Jace answers 304 otherwise).
+      // Only download it if it changed since this device's copy.
       const remoteRec = await getCollection(engine.name, known?.version ?? 0);
       const remote = remoteRec.notModified
         ? await readBase(engine.name)
@@ -402,7 +543,7 @@ export const JaceSync = {
         });
         await engine.apply(result);
         merged = result.merged;
-        remoteChanged = result.remoteChanged || remoteRec.version === 0;
+        remoteChanged = result.remoteChanged || !remoteRec.version;
       }
 
       if (remoteChanged) {
@@ -410,7 +551,7 @@ export const JaceSync = {
         // up together with the next ones. (Its copy isn't updated, so the
         // changes are still seen as new next time.)
         const every = UPLOAD_EVERY_MS[engine.name] ?? UPLOAD_EVERY_DEFAULT_MS;
-        if (!force && remoteRec.version > 0 && known?.uploaded && Date.now() - known.uploaded < every) {
+        if (!force && remoteRec.version && known?.uploaded && Date.now() - known.uploaded < every) {
           return;
         }
         const payload = await JaceCrypto.encrypt(key, engine.name, merged);
@@ -422,7 +563,7 @@ export const JaceSync = {
         await writeMeta({ ...(await readMeta()), [engine.name]: { version, uploaded: Date.now() } });
         return;
       }
-      // Nothing to upload: this device's copy is what Jace has at this version.
+      // Nothing to upload: this device's copy is what the storage has at this version.
       await writeBase(engine.name, merged);
       if (!remoteRec.notModified || known?.version !== remoteRec.version) {
         await writeMeta({ ...(await readMeta()), [engine.name]: { version: remoteRec.version, uploaded: known?.uploaded ?? 0 } });

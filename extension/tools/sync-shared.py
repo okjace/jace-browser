@@ -4,8 +4,9 @@
     python3 extension/tools/sync-shared.py           # update extension/lib/
     python3 extension/tools/sync-shared.py --check   # fail if they differ (CI)
 
-The extension and Jace Browser must encrypt, merge and describe cookies the
-same way to sync with each other, so they use the same files. Edit the
+The extension and Jace Browser must encrypt, merge, describe cookies and
+talk to the storage services the same way to sync with each other, so they
+use the same files. Edit the
 originals in src/jace/content/sync/, then run this.
 """
 import sys
@@ -16,6 +17,7 @@ FILES = {
     "src/jace/content/sync/JaceCrypto.sys.mjs": "extension/lib/crypto.js",
     "src/jace/content/sync/JaceMerge.sys.mjs": "extension/lib/merge.js",
     "src/jace/content/sync/JaceCookies.sys.mjs": "extension/lib/cookies.js",
+    "src/jace/content/sync/JaceStorage.sys.mjs": "extension/lib/storage.js",
 }
 
 

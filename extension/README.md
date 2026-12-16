@@ -38,6 +38,7 @@ The workflow then signs it as an "unlisted" add-on (not shown on addons.mozilla.
 ## How it works
 
 - `lib/account.js`: Sign in with Jace, with the same OAuth client as Jace Browser (PKCE, loopback redirect, caught by `background.js`).
-- `lib/sync.js`, `lib/engines.js`: sync through Jace's `/api/oauth/sync`, one encrypted collection per kind of data.
+- `lib/sync.js`, `lib/engines.js`: sync through your own storage (`lib/storage.js`: WebDAV, Google Drive or Dropbox), one encrypted collection per kind of data.
+- `lib/config.js`: the Google Drive / Dropbox app IDs, written by the build from GitHub secrets (see `docs/sync-storage.md`).
 - `lib/crypto.js`, `lib/merge.js`, `lib/cookies.js`: **copies** of Jace Browser's `src/jace/content/sync/` files, so both encrypt, merge and describe cookies identically. Edit the originals and run `python3 extension/tools/sync-shared.py`; CI fails if they differ.
 - `lib/websites.js`: signing in to Jace websites.

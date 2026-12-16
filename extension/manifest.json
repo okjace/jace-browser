@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Jace",
-  "version": "1.1.1",
-  "description": "Your Jace account in Firefox: end-to-end encrypted sync with Jace Browser (bookmarks, history, tabs, site sign-ins, add-on list) and automatic sign-in to Jace websites.",
+  "version": "1.2.0",
+  "description": "Your Jace account in Firefox: end-to-end encrypted sync with Jace Browser (bookmarks, history, tabs, site sign-ins, add-on list), kept in your own Google Drive, Dropbox or WebDAV storage (Koofr, pCloud, Nextcloud), and automatic sign-in to Jace websites.",
   "homepage_url": "https://github.com/okjace/jace-browser/tree/main/extension",
   "browser_specific_settings": {
     "gecko": {
@@ -27,6 +27,7 @@
   },
   "permissions": [
     "storage",
+    "identity",
     "unlimitedStorage",
     "alarms",
     "bookmarks",

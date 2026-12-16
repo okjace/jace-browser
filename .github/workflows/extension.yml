@@ -16,6 +16,7 @@ on:
       - "src/jace/content/sync/JaceCrypto.sys.mjs"
       - "src/jace/content/sync/JaceMerge.sys.mjs"
       - "src/jace/content/sync/JaceCookies.sys.mjs"
+      - "src/jace/content/sync/JaceStorage.sys.mjs"
       - "tests/**"
       - ".github/workflows/extension.yml"
   pull_request:
@@ -34,6 +35,9 @@ jobs:
     env:
       AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
       AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      JACE_GOOGLE_CLIENT_ID: ${{ secrets.JACE_GOOGLE_CLIENT_ID }}
+      JACE_GOOGLE_CLIENT_SECRET: ${{ secrets.JACE_GOOGLE_CLIENT_SECRET }}
+      JACE_DROPBOX_APP_KEY: ${{ secrets.JACE_DROPBOX_APP_KEY }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
@@ -43,6 +47,19 @@ jobs:
         run: python3 extension/tools/sync-shared.py --check
       - name: Tests
         run: node --test tests/*.test.mjs
+      - name: Put in sync's Google Drive / Dropbox app IDs (GitHub secrets)
+        run: |
+          python3 - <<'PY'
+          import json, os
+          apps = {
+              "google": {"clientId": os.environ.get("JACE_GOOGLE_CLIENT_ID", "").strip(), "clientSecret": os.environ.get("JACE_GOOGLE_CLIENT_SECRET", "").strip()},
+              "dropbox": {"clientId": os.environ.get("JACE_DROPBOX_APP_KEY", "").strip()},
+          }
+          open("extension/lib/config.js", "w").write(
+              "// Written by .github/workflows/extension.yml from GitHub secrets.\n"
+              f"export const STORAGE_APPS = {json.dumps(apps, indent=2)};\n")
+          print("Google Drive:", "yes" if apps["google"]["clientId"] else "no", "- Dropbox:", "yes" if apps["dropbox"]["clientId"] else "no")
+          PY
       - name: Mozilla's add-on linter
         run: npx --yes web-ext@8 lint --source-dir extension --ignore-files "tools" "tools/**" --self-hosted
       - name: Build the .xpi
