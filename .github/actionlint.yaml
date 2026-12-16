@@ -1,0 +1,7 @@
+self-hosted-runner:
+  labels:
+    # GitHub's macOS 27 machines (Xcode 27), newer than actionlint's built-in list.
+    - xcode-27
+    # Ubicloud runners (only used when a build is started with ubicloud: true).
+    - ubicloud-standard-16
+    - ubicloud-standard-16-ubuntu-2204

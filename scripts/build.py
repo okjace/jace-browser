@@ -487,7 +487,8 @@ def package(args):
         (setup,) = setups
         shutil.copy(setup, DIST / f"{stem}-windows-x64-setup.exe")
         # The browser zip (Firefox also leaves e.g. *.xpt_artifacts.zip there).
-        (zipped,) = [p for p in (obj / "dist").glob("jace-*.zip") if p.name.count(".") <= 4 and "artifacts" not in p.name and "symbols" not in p.name]
+        # e.g. jace-162.0.1.en-US.win64.zip (not *.artifacts.zip, *.crashreporter-symbols.zip, ...)
+        (zipped,) = [p for p in (obj / "dist").glob("jace-*.zip") if re.fullmatch(r"jace-[\d.]+(\.[A-Za-z-]+)?\.win(32|64|64-aarch64)\.zip", p.name)]
         shutil.copy(zipped, DIST / f"{stem}-windows-x64-portable.zip")
     elif args.platform == "macos":
         arch = os.environ.get("JACE_MAC_ARCH") or ("arm64" if platform.machine() == "arm64" else "x86_64")
