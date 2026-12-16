@@ -11,6 +11,13 @@
 #
 # Firefox is big: a build takes 2-5 hours per platform on GitHub's free
 # runners, so jobs get the 6-hour maximum.
+#
+# Quick release: when only Jace's own files changed since the last release
+# (src/jace: its code, look, settings), Firefox isn't rebuilt. The last
+# release's downloads get the new Jace files swapped in, are tested the same
+# way and published: about 10 minutes, free. Tick "full" (or change Firefox's
+# version, the build script, branding or the USB helper) for a full build.
+# See packaging/quick_repack.py.
 name: Build
 
 on:
@@ -32,6 +39,10 @@ on:
       platforms:
         description: "Which to build: all, or any of linux, windows, macos (comma-separated)"
         default: all
+      full:
+        description: "Full build (rebuild Firefox) even if only Jace's own files changed"
+        type: boolean
+        default: false
       ubicloud:
         description: "Use Ubicloud's paid fast runners for Linux and Windows (only when the owner says so)"
         type: boolean
@@ -55,6 +66,8 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       publish: ${{ steps.v.outputs.publish }}
       build: ${{ steps.v.outputs.build }}
+      quick: ${{ steps.v.outputs.quick }}
+      base: ${{ steps.v.outputs.base }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,6 +103,15 @@ jobs:
             echo "Not a new version: tests only (start a build from Actions -> Build -> Run workflow)"
             echo "build=false" >> "$GITHUB_OUTPUT"
           fi
+          # Quick release? Only if just Jace's own files changed since the last release.
+          BASE=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]")))][0].tag_name // ""')
+          if [[ "${{ inputs.full }}" != true && -n "$BASE" ]] && git rev-parse -q --verify "refs/tags/$BASE" >/dev/null; then
+            Q=$(python3 packaging/quick_repack.py can-quick "$BASE")
+          else
+            Q=false
+          fi
+          echo "Quick release from $BASE: $Q"
+          echo "quick=$Q" >> "$GITHUB_OUTPUT"; echo "base=$BASE" >> "$GITHUB_OUTPUT"
 
   tests:
     runs-on: ubuntu-latest
@@ -113,7 +135,7 @@ jobs:
 
   usb-helper-windows:
     needs: version
-    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'windows'))
+    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'windows')) && needs.version.outputs.quick != 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -134,7 +156,7 @@ jobs:
 
   linux:
     needs: [version, tests]
-    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux'))
+    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux')) && needs.version.outputs.quick != 'true'
     # GitHub's free runner unless a manual run ticks "ubicloud": Ubicloud's
     # 16-core runner (~$0.0064/min; about 40-60 min a build) costs money, so it's
     # only used when the owner asks for it.
@@ -215,7 +237,7 @@ jobs:
   windows:
     # Cross-compiled on Linux, like Mozilla builds Firefox for Windows.
     needs: [version, tests, usb-helper-windows]
-    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'windows'))
+    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'windows')) && needs.version.outputs.quick != 'true'
     # GitHub's free runner unless a manual run ticks "ubicloud" (paid, owner's call).
     runs-on: ${{ inputs.ubicloud && 'ubicloud-standard-16' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.ubicloud && 240 || 360 }}
@@ -267,7 +289,8 @@ jobs:
 
   windows-installer-test:
     # Install the setup .exe on real Windows, self-test, uninstall.
-    needs: windows
+    needs: [windows, quick-windows]
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.quick-windows.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -325,7 +348,7 @@ jobs:
 
   macos:
     needs: [version, tests]
-    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'macos'))
+    if: needs.version.outputs.build == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'macos')) && needs.version.outputs.quick != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -370,28 +393,102 @@ jobs:
         env:
           JACE_SELF_TEST_OUT: ${{ runner.temp }}/selftest.txt
           JACE_SELF_TEST_UPDATE_KIND: macos-app
+        run: packaging/test_mac_dmg.sh dist/*.dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*.dmg
+
+  quick-linux:
+    needs: [version, tests]
+    if: needs.version.outputs.build == 'true' && needs.version.outputs.quick == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: New downloads from ${{ needs.version.outputs.base }}'s, with this commit's Jace files
         run: |
-          set -x
-          # The Intel build runs through Rosetta on this Apple Silicon machine.
-          if [ "$JACE_MAC_ARCH" = x86_64 ]; then softwareupdate --install-rosetta --agree-to-license || true; fi
-          DMG=$(ls dist/*.dmg)
-          # mark it as downloaded from the internet, like Safari does
-          xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" "$DMG"
-          hdiutil attach -nobrowse -mountpoint /Volumes/JaceBrowser "$DMG"
-          test -L /Volumes/JaceBrowser/Applications
-          ditto "/Volumes/JaceBrowser/Jace Browser.app" "/Applications/Jace Browser.app"
-          hdiutil detach /Volumes/JaceBrowser
-          APP="/Applications/Jace Browser.app"
-          codesign --verify --deep --strict "$APP"
-          test -x "$APP/Contents/Resources/jacebrowser/bin/jace-usb-helper"
-          test -f "$APP/Contents/Resources/distribution/policies.json"
+          gh release download "${{ needs.version.outputs.base }}" -R "$GITHUB_REPOSITORY" -D base -p "*-x86_64.AppImage" -p "*-linux-x86_64.tar.xz"
+          python3 packaging/quick_repack.py linux base dist "$(python3 scripts/build.py version)"
+      - name: Self-test the AppImage (headless)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          JACE_SELF_TEST_OUT: ${{ runner.temp }}/selftest.txt
+          JACE_SELF_TEST_UPDATE_KIND: appimage
+          MOZ_HEADLESS: "1"
+        run: |
+          sudo apt-get install -y -q libgtk-3-0 libdbus-glib-1-2 libasound2t64 >/dev/null 2>&1 || true
           mkdir -p "$RUNNER_TEMP/profile"
-          # (macOS has no `timeout` command; perl's alarm does the same)
-          perl -e 'alarm 300; exec @ARGV' "$APP/Contents/MacOS/jace" --headless -no-remote -profile "$RUNNER_TEMP/profile" || true
+          timeout 300 ./dist/JaceBrowser-*-x86_64.AppImage --headless -no-remote -profile "$RUNNER_TEMP/profile" || true
           cat "$JACE_SELF_TEST_OUT"
           grep -q "SELF-TEST OK" "$JACE_SELF_TEST_OUT"
-          rm -rf "$APP"
-          echo "MAC INSTALLER OK"
+          grep -q "^Jace Browser $(python3 scripts/build.py version) " "$JACE_SELF_TEST_OUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            dist/*.AppImage
+            dist/*.tar.xz
+
+  quick-windows:
+    needs: [version, tests]
+    if: needs.version.outputs.build == 'true' && needs.version.outputs.quick == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'windows'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: New downloads from ${{ needs.version.outputs.base }}'s, with this commit's Jace files
+        run: |
+          command -v 7z || sudo apt-get install -y -q p7zip-full
+          gh release download "${{ needs.version.outputs.base }}" -R "$GITHUB_REPOSITORY" -D base -p "*-windows-x64-setup.exe" -p "*-windows-x64-portable.zip"
+          python3 packaging/quick_repack.py windows base dist "$(python3 scripts/build.py version)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  quick-macos:
+    needs: [version, tests]
+    if: needs.version.outputs.build == 'true' && needs.version.outputs.quick == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'macos'))
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JACE_MAC_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: New .dmg from ${{ needs.version.outputs.base }}'s, with this commit's Jace files
+        run: |
+          set -ex
+          V=$(python3 scripts/build.py version)
+          gh release download "${{ needs.version.outputs.base }}" -R "$GITHUB_REPOSITORY" -D base -p "*-macos-${{ matrix.arch }}.dmg"
+          mkdir -p mnt stage dist
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mnt" base/*.dmg
+          ditto --norsrc --noextattr --noqtn "mnt/Jace Browser.app" "stage/Jace Browser.app"
+          hdiutil detach "$PWD/mnt"
+          python3 packaging/quick_repack.py install "stage/Jace Browser.app/Contents/Resources" "$V"
+          # Changed files break the old signature: sign again (ad-hoc, as the full build does).
+          xattr -cr "stage/Jace Browser.app"
+          codesign --force --deep --sign - "stage/Jace Browser.app"
+          ln -s /Applications stage/Applications
+          hdiutil create -volname "Jace Browser" -srcfolder stage -ov -format UDZO "dist/JaceBrowser-$V-macos-${{ matrix.arch }}.dmg"
+      - name: Test the Mac installer (install from a downloaded .dmg, self-test, remove)
+        env:
+          JACE_SELF_TEST_OUT: ${{ runner.temp }}/selftest.txt
+          JACE_SELF_TEST_UPDATE_KIND: macos-app
+        run: |
+          packaging/test_mac_dmg.sh dist/*.dmg
+          grep -q "^Jace Browser $(python3 scripts/build.py version) " "$JACE_SELF_TEST_OUT"
       - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
@@ -402,8 +499,8 @@ jobs:
     # first creates the release, the others add their downloads to it, and
     # the Jace Store entry is refreshed each time. A platform that fails is
     # simply left out.
-    if: always() && needs.version.outputs.publish == 'true' && (needs.linux.result == 'success' || needs.windows-installer-test.result == 'success')
-    needs: [version, linux, windows, windows-installer-test]
+    if: always() && needs.version.outputs.publish == 'true' && (needs.linux.result == 'success' || needs.quick-linux.result == 'success' || needs.windows-installer-test.result == 'success')
+    needs: [version, linux, quick-linux, windows, windows-installer-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -413,7 +510,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        if: needs.linux.result == 'success'
+        if: needs.linux.result == 'success' || needs.quick-linux.result == 'success'
         with:
           name: linux
           path: artifacts
@@ -429,7 +526,7 @@ jobs:
 
   release-macos:
     if: always() && needs.version.outputs.publish == 'true'
-    needs: [version, release, macos]
+    needs: [version, release, macos, quick-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -454,7 +551,7 @@ jobs:
     # An automatic Firefox update that doesn't build or pass its tests gets
     # an issue, so it doesn't fail quietly. (Nothing is released in that case.)
     if: failure() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [version, tests, linux, windows, windows-installer-test, macos]
+    needs: [version, tests, linux, windows, windows-installer-test, macos, quick-linux, quick-windows, quick-macos]
     runs-on: ubuntu-latest
     permissions:
       issues: write
