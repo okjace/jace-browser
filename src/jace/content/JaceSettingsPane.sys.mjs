@@ -71,6 +71,11 @@ function fitFrame(frame) {
 
 const HTML = "http://www.w3.org/1999/xhtml";
 
+// Firefox 15x's Mozilla account / Firefox Sync groups (shown as "Account
+// settings are unavailable" when Mozilla accounts are off). Their text is in
+// attributes and shadow DOM, so they're found by id, not by text.
+const MOZILLA_GROUPS = ["account", "accountDisabled", "sync"].map((id) => `setting-group[groupid="${id}"]`).join(", ");
+
 /**
  * Firefox's own "Account" box (Mozilla accounts, which Jace Browser doesn't
  * use: "Account settings are unavailable") becomes a Jace account box.
@@ -78,11 +83,17 @@ const HTML = "http://www.w3.org/1999/xhtml";
  */
 function replaceFirefoxAccountBox(win) {
   const doc = win.document;
+  if (!doc.getElementById("jace-hide-mozilla-groups")) {
+    const style = doc.createElementNS(HTML, "style");
+    style.id = "jace-hide-mozilla-groups";
+    style.textContent = `${MOZILLA_GROUPS} { display: none !important; }`;
+    (doc.head ?? doc.documentElement).append(style);
+  }
   const tryReplace = () => {
     if (doc.getElementById("jace-account-box") || doc.querySelector("[jace-hidden='mozilla-account']")) return true;
+    let firefoxBox = doc.querySelector(MOZILLA_GROUPS);
     const walker = doc.createTreeWalker(doc.body ?? doc.documentElement, 4 /* text */);
-    let firefoxBox = null;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let node = firefoxBox ? null : walker.nextNode(); node; node = walker.nextNode()) {
       if (/settings are unavailable|Mozilla account|Firefox account/i.test(node.nodeValue)) {
         firefoxBox = node.parentElement?.closest("setting-group, moz-fieldset, groupbox, section, .setting-group, vbox") ?? node.parentElement;
         break;
