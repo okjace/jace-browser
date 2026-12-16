@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+- **Sync to the storage you choose.** Settings → Jace account → Sync storage: Jace Cloud (as before), or your own Koofr, pCloud, Nextcloud or any WebDAV storage (these collect little about you); Google Drive and Dropbox once their app keys are set up. Your data is still end-to-end encrypted before it leaves the browser.
+- **No Mozilla account box** in Settings any more.
+- **Windows and Mac builds fixed** for Firefox 162.
+
 ## 1.0.3
 - **Firefox 162.0.1** (was 159.0): Mozilla's latest security fixes and improvements. Release notes: https://www.mozilla.org/firefox/162.0.1/releasenotes/
 - Updated automatically: installed copies of Jace Browser download and install this version on their own.
