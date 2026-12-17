@@ -224,13 +224,22 @@ const passwords = {
     for (const { local, remote } of toUpdate) {
       const existing = byGuid.get(local._local.guid);
       if (existing) {
-        Services.logins.modifyLogin(existing, make(remote));
+        // Firefox 162 has only the async versions (modifyLogin/removeLogin are gone).
+        try {
+          await (Services.logins.modifyLoginAsync?.(existing, make(remote)) ?? Services.logins.modifyLogin(existing, make(remote)));
+        } catch (e) {
+          console.warn("Jace: update login", e);
+        }
       }
     }
     for (const r of toRemove) {
       const existing = byGuid.get(r._local.guid);
       if (existing) {
-        Services.logins.removeLogin(existing);
+        try {
+          await (Services.logins.removeLoginAsync?.(existing) ?? Services.logins.removeLogin(existing));
+        } catch (e) {
+          console.warn("Jace: remove login", e);
+        }
       }
     }
   },

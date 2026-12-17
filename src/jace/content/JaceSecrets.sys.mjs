@@ -34,7 +34,7 @@ export const JaceSecrets = {
     const existing = await find(name);
     const info = new LoginInfo(SECRETS_ORIGIN, null, REALM, name, value, "", "");
     if (existing) {
-      Services.logins.modifyLogin(existing, info);
+      await (Services.logins.modifyLoginAsync?.(existing, info) ?? Services.logins.modifyLogin(existing, info));
     } else {
       await Services.logins.addLoginAsync(info);
     }
@@ -43,7 +43,7 @@ export const JaceSecrets = {
   async remove(name) {
     const existing = await find(name);
     if (existing) {
-      Services.logins.removeLogin(existing);
+      await (Services.logins.removeLoginAsync?.(existing) ?? Services.logins.removeLogin(existing));
     }
   },
 };
