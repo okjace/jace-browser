@@ -21,6 +21,10 @@ pref("browser.compactmode.show", true);
 pref("svg.context-properties.content.enabled", true);
 // Menus drawn by the browser (in Jace's colors), not by the system (GTK gray).
 pref("widget.gtk.native-context-menus", false);
+// Linux on Wayland: place menus the older way. With move-to-rect, wlroots
+// desktops (labwc, Sway...) close a menu that has to be squeezed to fit the
+// screen (Mozilla bug 1701877), so the "..." menu opened and closed at once.
+pref("widget.wayland.use-move-to-rect", false);
 pref("browser.display.use_system_colors", false);
 pref("jace.theme.compact", false);          // hide the sidebar until you hover the window edge
 pref("jace.theme.floatingContent", true);   // rounded, inset web content with a shadow

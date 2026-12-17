@@ -8,11 +8,4 @@ export MOZ_APP_LAUNCHER="${APPIMAGE:-$HERE/AppRun}"
 export MOZ_LEGACY_PROFILES=1
 # Updating the AppImage must not be refused as a "downgrade" of that profile.
 export MOZ_ALLOW_DOWNGRADE=1
-# On Wayland desktops (GNOME, KDE...) Firefox 162's menus open and close
-# again at once; through XWayland they work. Run with JACE_WAYLAND=1 to use
-# Wayland anyway. (Many desktops set MOZ_ENABLE_WAYLAND=1 for every app, so
-# it's overridden here, not only filled in when missing.)
-if [ "$JACE_WAYLAND" != "1" ]; then
-  export MOZ_ENABLE_WAYLAND=0
-fi
 exec "$HERE/usr/lib/jace/jace" "$@"
