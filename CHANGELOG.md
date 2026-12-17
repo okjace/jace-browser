@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.7
+- **Saving passwords and sync sign-ins works again.** Firefox 162 removed an old password-manager call, which broke changing saved secrets and syncing changed or deleted passwords ("Services.logins.modifyLogin is not a function").
+- **Menus on Linux Wayland desktops:** back to Wayland (sharper), with Firefox's older way of placing menus, so the ... menu no longer closes at once on labwc, Sway and other wlroots desktops.
+- **On Jace OS, Jace OS's updater updates Jace Browser.** The browser no longer downloads updates or shows "Restart to update" there; Settings, then About opens Jace OS's Updates.
+
 ## 1.0.6
 - **Menus stay open on Linux Wayland desktops, really this time.** Desktops that set `MOZ_ENABLE_WAYLAND=1` for every app kept Jace on Wayland, where the ... menu closes at once. The AppImage now always runs through XWayland; start it with `JACE_WAYLAND=1` to use Wayland anyway.
 
