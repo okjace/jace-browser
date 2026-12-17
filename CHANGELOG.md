@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.6
+- **Menus stay open on Linux Wayland desktops, really this time.** Desktops that set `MOZ_ENABLE_WAYLAND=1` for every app kept Jace on Wayland, where the ... menu closes at once. The AppImage now always runs through XWayland; start it with `JACE_WAYLAND=1` to use Wayland anyway.
+
 ## 1.0.5
 - **Menus stay open on Linux Wayland desktops** (GNOME, KDE…). With Firefox 162 the ... menu opened and closed again at once; the AppImage now runs through XWayland. Start it with `JACE_WAYLAND=1` to use Wayland anyway.
 
