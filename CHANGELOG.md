@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.5
+- **Menus stay open on Linux Wayland desktops** (GNOME, KDE…). With Firefox 162 the ... menu opened and closed again at once; the AppImage now runs through XWayland. Start it with `JACE_WAYLAND=1` to use Wayland anyway.
+
 ## 1.0.4
 - **Sync to the storage you choose.** Settings → Jace account → Sync storage: Jace Cloud (as before), or your own Koofr, pCloud, Nextcloud or any WebDAV storage (these collect little about you); Google Drive and Dropbox once their app keys are set up. Your data is still end-to-end encrypted before it leaves the browser.
 - **No Mozilla account box** in Settings any more.
