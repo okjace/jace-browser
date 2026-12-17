@@ -28,6 +28,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+  NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
   setInterval: "resource://gre/modules/Timer.sys.mjs",
 });
 
@@ -51,8 +52,43 @@ function greDir() {
   return Services.dirsvc.get("GreD", Ci.nsIFile);
 }
 
+/** The text of a small file, or "" (sync: read once, at startup). */
+function readSmallFile(path) {
+  try {
+    const f = localFile(path);
+    if (!f.exists()) return "";
+    const stream = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream);
+    stream.init(f, 0x01, 0, 0);
+    const text = lazy.NetUtil.readInputStreamToString(stream, stream.available(), { charset: "UTF-8" });
+    stream.close();
+    return text;
+  } catch {
+    return "";
+  }
+}
+
+let jaceOSCache;
+/**
+ * On Jace OS, Jace OS updates Jace Browser (its jace-browser-bin package and
+ * the AppImage in ~/Applications, from Settings -> Updates), so the browser
+ * doesn't update itself there.
+ */
+export function isJaceOS() {
+  if (jaceOSCache === undefined) {
+    jaceOSCache = false;
+    if (Services.appinfo.OS === "Linux") {
+      const desktops = (Services.env.get("XDG_CURRENT_DESKTOP") || "").toLowerCase().split(":");
+      jaceOSCache =
+        desktops.includes("jaceos") ||
+        ["/etc/os-release", "/usr/lib/os-release"].some((p) => /^ID="?jace-os"?\s*$/m.test(readSmallFile(p)));
+    }
+  }
+  return jaceOSCache;
+}
+
 /** How this copy was installed, i.e. how (and whether) it can replace itself. */
 function installKind() {
+  if (isJaceOS()) return "jace-os";
   const os = Services.appinfo.OS;
   if (os === "WINNT") {
     const helper = greDir();
@@ -111,6 +147,22 @@ export const JaceUpdates = {
     return Services.prefs.getStringPref("jace.version", "0.0.0");
   },
 
+  /** True on Jace OS: updates come from Jace OS's own updater. */
+  get managedByJaceOS() {
+    return isJaceOS();
+  },
+
+  /** Opens Jace OS's updater (Settings -> Updates). */
+  openJaceOSUpdates() {
+    for (const program of ["/usr/bin/jace-settings", "/usr/local/bin/jace-settings"]) {
+      if (localFile(program).exists()) {
+        run(program, ["--page", "updates"], false);
+        return true;
+      }
+    }
+    return false;
+  },
+
   get auto() {
     return Services.prefs.getBoolPref("jace.update.auto", true);
   },
@@ -125,6 +177,11 @@ export const JaceUpdates = {
       return;
     }
     started = true;
+    if (isJaceOS()) {
+      // Jace OS updates it; forget an update this copy downloaded itself.
+      Services.prefs.clearUserPref(PREF_PENDING);
+      return;
+    }
     this._restorePending();
     Services.obs.addObserver(() => this._applyAtQuit(), "quit-application-granted");
     const due = () => Date.now() / 1000 - Services.prefs.getIntPref(PREF_LAST_CHECK, 0) >= CHECK_EVERY_S;
@@ -157,6 +214,7 @@ export const JaceUpdates = {
   },
 
   async _check(win) {
+    if (isJaceOS()) return null;
     Services.prefs.setIntPref(PREF_LAST_CHECK, Math.floor(Date.now() / 1000));
     const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
       headers: { Accept: "application/vnd.github+json" },
@@ -241,7 +299,7 @@ export const JaceUpdates = {
 
   /** Hands the install to a small script that waits for us to exit. */
   _applyAtQuit() {
-    if (!applyOnQuit) return;
+    if (!applyOnQuit || isJaceOS()) return;
     const { file, kind } = applyOnQuit;
     try {
       const pid = Services.appinfo.processID;

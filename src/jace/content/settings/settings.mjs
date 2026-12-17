@@ -504,8 +504,19 @@ $("widevine-check").addEventListener("click", (e) =>
 // ---------------------------------------------------------------- about
 
 $("versions").textContent = `Jace Browser ${JaceUpdates.currentVersion}, based on Firefox ${Services.appinfo.version}.`;
+if (JaceUpdates.managedByJaceOS) {
+  // Jace OS updates Jace Browser: no own updater here, its button opens Jace OS's.
+  $("check-updates").textContent = "Check for updates in Jace OS";
+  document.querySelector('#about [data-pref="jace.update.auto"]')?.closest("label")?.setAttribute("hidden", "");
+}
 $("check-updates").addEventListener("click", (e) =>
   busy(e.target, async () => {
+    if (JaceUpdates.managedByJaceOS) {
+      $("update-result").textContent = JaceUpdates.openJaceOSUpdates()
+        ? "Opened Jace OS's updates."
+        : "Jace OS updates Jace Browser: open Settings, then Updates.";
+      return;
+    }
     const result = await JaceUpdates.check(browserWindow());
     $("update-result").textContent = !result
       ? "You have the newest version."
@@ -515,7 +526,9 @@ $("check-updates").addEventListener("click", (e) =>
   }),
 );
 
-$("update-kind").textContent = JaceUpdates.installKind
+$("update-kind").textContent = JaceUpdates.managedByJaceOS
+  ? "Jace OS keeps Jace Browser up to date (Settings, then Updates)."
+  : JaceUpdates.installKind
   ? ""
   : "This copy can't replace itself (the portable .zip or .tar.xz), so updates open the download instead.";
 $("run-setup").addEventListener("click", () => {
