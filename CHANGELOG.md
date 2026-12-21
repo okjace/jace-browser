@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+- **Firefox 162.0.2** (was 162.0.1): Mozilla's latest security fixes and improvements. Release notes: https://www.mozilla.org/firefox/162.0.2/releasenotes/
+- Updated automatically: installed copies of Jace Browser download and install this version on their own.
+
 ## 1.0.7
 - **Saving passwords and sync sign-ins works again.** Firefox 162 removed an old password-manager call, which broke changing saved secrets and syncing changed or deleted passwords ("Services.logins.modifyLogin is not a function").
 - **Menus on Linux Wayland desktops:** back to Wayland (sharper), with Firefox's older way of placing menus, so the ... menu no longer closes at once on labwc, Sway and other wlroots desktops.
